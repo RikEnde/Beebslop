@@ -37,7 +37,10 @@ const val USAGE = """Usage: beebslop [options]
   --break ADDR        Stop at hex ADDR and open the debugger; repeat for more. Without
                       a window (with --disassemble), the run ends there instead and
                       the registers are printed before the listing
-  --tape FILE         Put a UEF cassette image in the recorder
+  --tape FILE         Put a UEF cassette image in the recorder; a BASIC (.bas) or
+                      assembler (.asm) source is built onto a tape first
+  --run FILE          Put FILE in the recorder as --tape does, load and run its
+                      program, with fast loading on
   --disc FILE         Put an SSD or DSD disc image in drive 0
   --disc1 FILE        Put an SSD or DSD disc image in drive 1
   --boot              Press SHIFT+BREAK at power-on, to boot the disc in drive 0
@@ -62,6 +65,8 @@ data class Options(
     val logKeys: Boolean = false,
     val sound: Boolean = true,
     val tape: File? = null,
+    /** A tape or source to load and run, as `--tape` with the command typed. */
+    val run: File? = null,
     val discs: List<File?> = listOf(null, null),
     val boot: Boolean = false,
     val dfs: Boolean = true,
@@ -83,6 +88,7 @@ data class Options(
                     "--log-keys" -> options.copy(logKeys = true)
                     "--no-sound" -> options.copy(sound = false)
                     "--tape" -> options.copy(tape = File(value()))
+                    "--run" -> options.copy(run = File(value()))
                     "--disc" -> options.copy(discs = listOf(File(value()), options.discs[1]))
                     "--disc1" -> options.copy(discs = listOf(options.discs[0], File(value())))
                     "--boot" -> options.copy(boot = true)
@@ -100,6 +106,9 @@ data class Options(
                     else -> throw IllegalArgumentException("Unknown option: $arg")
                 }
                 i++
+            }
+            if (options.run != null && (options.tape != null || options.typeText != null)) {
+                throw IllegalArgumentException("--run puts in its own tape and types its own command: no --tape or --type with it")
             }
             if (options.origin != null && options.disassemble == null) {
                 throw IllegalArgumentException("--origin only goes with --disassemble")
@@ -217,13 +226,15 @@ class HeadlessRun(val machine: BbcMachine, val breakpoint: Int?)
  */
 fun runHeadless(roms: Roms, options: Options): HeadlessRun {
     val machine = roms.newMachine()
-    options.tape?.let { machine.serialUla.tape = TapeFile.load(it) }
+    val cassette = (options.run ?: options.tape)?.let { Cassette.open(it) }
+    cassette?.let { machine.serialUla.tape = it.tape }
     for ((drive, disc) in options.discs.withIndex()) {
         if (disc != null) machine.fdc?.drives?.get(drive)?.disc = DiscFile.load(disc)
     }
     val typist = Typist()
     if (options.boot) typist.enqueueChord(listOf(Key.SHIFT), holdFrames = SHIFT_BREAK_FRAMES) { it.reset() }
-    options.typeText?.let { typist.enqueue(it, delayFrames = BOOT_FRAMES) }
+    val text = if (options.run != null) cassette!!.runCommand + "\n" else options.typeText
+    text?.let { typist.enqueue(it, delayFrames = BOOT_FRAMES) }
     val debugger = Debugger(machine.bus::peek)
     for (address in options.breakpoints) debugger.setBreakpoint(address)
     val cpu = machine.cpu
