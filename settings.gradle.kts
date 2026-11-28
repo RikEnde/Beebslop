@@ -13,4 +13,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "beebslop"
-include(":cpu", ":bbc", ":debugger", ":desktop")
+include(":cpu", ":bbc", ":debugger", ":devkit", ":desktop")

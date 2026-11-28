@@ -49,6 +49,7 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
     @Volatile private var shiftLock = false
     @Volatile private var motorRunning = false
     private var tapeName: String? = null
+    private lateinit var fastLoadingItem: JCheckBoxMenuItem
     private val discNames = arrayOfNulls<String>(2)
     private val writeProtectItems = Array(2) { JCheckBoxMenuItem("Write Protect") }
     @Volatile private var discMotor = false
@@ -83,6 +84,14 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
         for ((drive, file) in options.discs.withIndex()) if (file != null) insertDisc(drive, file)
         if (options.boot) emulator.pressBreakWith(Key.SHIFT)
         options.typeText?.let { emulator.type(it, delayFrames = BOOT_FRAMES) }
+        options.run?.let { file ->
+            insertTape(file)?.let { cassette ->
+                fastLoadingItem.isSelected = true
+                emulator.fastTape = true
+                emulator.type(cassette.runCommand + "\n", delayFrames = BOOT_FRAMES)
+                updateTitle()
+            }
+        }
         emulator.start()
     }
 
@@ -281,7 +290,7 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
                     emulator.fastTape = isSelected
                     updateTitle()
                 }
-            })
+            }.also { fastLoadingItem = it })
         })
         add(JMenu("Disc").apply {
             if (!emulator.hasDiscs) {
@@ -422,13 +431,17 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
         screen.requestFocusInWindow()
     }
 
-    private fun insertTape(file: File) {
-        try {
-            emulator.insertTape(TapeFile.load(file))
-            tapeName = file.name
-            updateTitle()
+    /** Puts [file] in the recorder, building it first if it is a source; null, after saying why, if it can't. */
+    private fun insertTape(file: File): Cassette? {
+        return try {
+            Cassette.open(file).also {
+                emulator.insertTape(it.tape)
+                tapeName = file.name
+                updateTitle()
+            }
         } catch (e: IOException) {
             JOptionPane.showMessageDialog(frame, "Couldn't load ${file.name}:\n${e.message ?: e}", "Insert Tape", JOptionPane.ERROR_MESSAGE)
+            null
         }
     }
 
@@ -565,7 +578,8 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
             The title bar shows [CAPS] and [SHIFT LOCK] while their lights are on.
             Paste as Typing types text from the clipboard; lower case turns CAPS LOCK off.
 
-            Tapes: insert one from the Tape menu, then type CHAIN "" and RETURN.
+            Tapes: insert one from the Tape menu, then type *TAPE, RETURN, CHAIN "" and RETURN.
+            Insert Tape also takes BASIC (.bas) and assembler (.asm) sources, and builds them.
             To save, use Tape > New Blank Tape, SAVE "NAME", then Tape > Save Tape As.
             Tape > Fast Loading skips the wait; [MOTOR] shows the motor is running.
 

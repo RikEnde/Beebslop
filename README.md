@@ -14,6 +14,7 @@ run the real ROMs.
 ./run.sh --screenshot boot.png     # no window: boot, save a PNG, exit
 ./run.sh --tape tapes/welcome-english.uef --type 'CHAIN ""\n'   # load and run from tape
 ./run.sh --disc discs/welcome.ssd --boot                         # boot a disc
+./run.sh --run programs/hello.bas  # build a BASIC source, load it from tape and run it
 ./run.sh --help
 ```
 
@@ -32,7 +33,8 @@ To run without Gradle or Java installed, see [Standalone app](#standalone-app).
 | `--origin ADDR` | Number the listing from hex ADDR, for code that is copied there to run |
 | `--frames N` | 50ths of a second to run before the screenshot or listing (default: 150) |
 | `--break ADDR` | Stop at hex ADDR and open the debugger; repeat for more. Without a window (with `--disassemble`), the run ends there instead and the registers are printed before the listing |
-| `--tape FILE` | Put a UEF cassette image in the recorder |
+| `--tape FILE` | Put a UEF cassette image in the recorder; a BASIC (`.bas`) or assembler (`.asm`) source is built onto a tape first |
+| `--run FILE` | Put FILE in the recorder as `--tape` does, load and run its program, with fast loading on |
 | `--disc FILE` | Put an SSD or DSD disc image in drive 0 |
 | `--disc1 FILE` | Put an SSD or DSD disc image in drive 1 |
 | `--boot` | Press SHIFT+BREAK at power-on, to boot the disc in drive 0 |
@@ -153,8 +155,9 @@ characters the BBC can't type, such as `` ` ``.
 ### Tapes
 
 Cassettes are [UEF](https://en.wikipedia.org/wiki/Unified_Emulator_Format)
-images, gzipped or plain. **Tape > Insert Tape...** puts one in the recorder;
-then `CHAIN ""` loads and runs the next program, and `*CAT` lists what's on the
+images, gzipped or plain. **Tape > Insert Tape...** puts one in the recorder.
+The disc interface starts the machine on disc, so type `*TAPE` first; then
+`CHAIN ""` loads and runs the next program, and `*CAT` lists what's on the
 tape. Tapes play at the real 1200 baud, about 120 bytes a second; **Tape > Fast
 Loading** runs flat out while the motor is on. The title bar shows the tape's
 name, `[FAST]` and `[MOTOR]`.
@@ -170,6 +173,34 @@ Micro, in English and German, as UEF images from the
 [Stairway to Hell](https://www.stairwaytohell.com/) archive. They are © Acorn and
 not covered by Beebslop's licence. [tapes/README.md](tapes/README.md) lists
 what's on each one and where it came from.
+
+### Writing programs
+
+Write BBC BASIC in a `.bas` file or 6502 assembler in a `.asm` file, and run it
+on the emulated BBC Micro in one step:
+
+```sh
+./run.sh --run programs/hello.bas
+./run.sh --run programs/greeting.asm
+```
+
+`--run` builds the source onto a tape, puts it in the recorder, turns Fast
+Loading on and types the commands that load and run it: `*TAPE`, then
+`CHAIN"hello"` for BASIC, or `*LOAD greeting` and `CALL &2000` for machine code.
+Insert Tape and `--tape` take sources too. Mistakes are reported with the file
+and line, as in `programs/greeting.asm:14: No such label or constant: mesage`.
+
+To make UEF tapes to keep, or to load on another emulator or a real BBC Micro
+through its cassette port, build them with the `devkit` command:
+
+```sh
+./gradlew :devkit:buildPrograms        # programs/NAME.bas or .asm -> programs/build/NAME.uef
+```
+
+[`programs/README.md`](programs/README.md) describes the BASIC and assembler
+sources, and the devkit's own command line, which puts several programs on one
+tape, such as a BASIC loader and the code it loads. The devkit is Elkslop's,
+ported; the same sources build for both machines.
 
 ### Discs
 
@@ -218,7 +249,9 @@ The emulation core lives in `commonMain` source sets and depends only on the
 common Kotlin standard library. It declares JVM and Kotlin/Native macOS, Linux and
 Windows targets. Loading test fixtures and ROM files lives in `jvmTest`. Only the
 JVM tests have been run so far. The `desktop` front end and the `debugger` window
-are JVM-only, because they use Swing.
+are JVM-only, because they use Swing. The `devkit` is a host tool: its tokeniser,
+assembler and tape writer are common Kotlin, but it declares only a JVM target,
+where its command line reads and writes files.
 
 ## Build and test
 
@@ -226,7 +259,7 @@ Use a JDK 17 or newer. The Gradle wrapper pins Gradle 9.7.0 and verifies its
 archive checksum; Kotlin is pinned to 2.4.21.
 
 ```sh
-./gradlew :cpu:jvmTest :bbc:jvmTest :debugger:jvmTest :desktop:jvmTest
+./gradlew :cpu:jvmTest :bbc:jvmTest :debugger:jvmTest :devkit:jvmTest :desktop:jvmTest
 ```
 
 Tests use checked-in fixtures, ROMs and tapes; they download nothing.
@@ -701,6 +734,40 @@ session before each step. When it stops partway through a frame, the next run
 finishes that frame instead of starting a new one, so typing and keys aren't
 repeated. Its tests drive a session with a bare `Cpu6502` on RAM and a fake
 command queue; the desktop tests stop a headless run in the OS's IRQ handler.
+
+## Devkit module
+
+`devkit/src/commonMain/kotlin/beebslop/devkit` builds programs for the BBC Micro
+on the host. It is Elkslop's devkit, ported: the code is the same apart from the
+package and the few things that differ between the machines (PAGE, and the
+names in messages). It depends on `cpu`, for the opcode table, and nothing else.
+
+- `BasicTokeniser.kt`, `BasicKeywords.kt`: turn BASIC source into the
+  tokenised program BASIC II keeps at PAGE (&1900 on a Model B with the disc
+  interface). The tokeniser follows BASIC II's own, rule for rule: which words
+  become tokens (`PRINTX` is `PRINT X`, `TOP` is `TO P`, `COUNTER` stays a
+  name), the pseudo-variables' second tokens at the start of a statement
+  (`TIME=0`), and line numbers after `GOTO` and friends encoded behind &8D.
+  Lines without numbers are numbered in tens.
+- `Assembler.kt`, `Expression.kt`: a two-pass 6502 assembler in the syntax of
+  BASIC's `[ ... ]`: `.label`, `&` hex, `P%`, `EQUB`/`EQUW`/`EQUD`/`EQUS`, `\`
+  and `;` comments, and BASIC expressions with `DIV`, `MOD`, `AND`, `ASC`,
+  `CHR$` and the rest. It looks up opcodes in the `cpu` module's `Opcodes`,
+  the same table the CPU and the disassembler use.
+- `CassetteFile.kt`, `UefWriter.kt`: files in the cassette filing system's
+  format (256-byte blocks with CRCs, load and exec addresses), written as UEF.
+- `Devkit.kt` (JVM): builds `.bas` and `.asm` files, and the `devkit` command
+  line behind `:devkit:buildPrograms`.
+
+In `desktop`, `Cassette.kt` builds a source onto a tape for Insert Tape,
+`--tape` and `--run`, and knows what to type to run it.
+
+The tests check the keyword table against the one in the BASIC ROM, every
+documented opcode against the disassembler, and the CRC against Acorn's own
+cassettes. Against the real ROMs in `desktop`, they type a program into BASIC
+and compare what it stores with the tokeniser's output byte for byte, and load
+and run BASIC and machine code from the devkit's tapes, with the disc interface
+fitted.
 
 ## License
 
