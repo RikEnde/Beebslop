@@ -10,14 +10,20 @@ import kotlin.test.assertEquals
 
 class AppIconTest {
     @Test
-    fun rendersCrispOwlAtAnySize() {
+    fun rendersTheDotOwlAtAnySize() {
         val icon = AppIcon.render(512)
         assertEquals(512, icon.width)
-        assertEquals(0, icon.getRGB(0, 0) ushr 24, "corners are transparent")
-        // Each grid cell is 16 x 16 pixels here.
-        assertEquals(0xFFF2C200.toInt(), icon.getRGB(10 * 16 + 8, 13 * 16 + 8), "yellow eye")
-        assertEquals(0xFF101010.toInt(), icon.getRGB(9 * 16 + 8, 11 * 16 + 8), "black pupil")
-        assertEquals(0xFFC8102E.toInt(), icon.getRGB(4 * 16 + 8, 27 * 16 + 8), "red perch")
+        assertEquals(0, icon.getRGB(0, 0) ushr 24, "rounded corners are transparent")
+        assertEquals(0xFF000000.toInt(), icon.getRGB(256, 20), "black square")
+        // The owl is 68 x 84 units, filling 3/4 of the height: the top left dot spans
+        // (0, 0) to (4, 4) of those units, with its corners cut.
+        val unit = 512 * 0.75 / 84
+        val left = (512 - 68 * unit) / 2
+        val top = (512 - 84 * unit) / 2
+        fun at(x: Double, y: Double) = icon.getRGB((left + x * unit).toInt(), (top + y * unit).toInt())
+        assertEquals(0xFFFFFFFF.toInt(), at(2.0, 2.0), "a dot")
+        assertEquals(0xFF000000.toInt(), at(0.5, 0.5), "a cut corner")
+        assertEquals(0xFF000000.toInt(), at(6.0, 2.0), "the gap between dots")
         File("build/icon").mkdirs()
         ImageIO.write(icon, "png", File("build/icon/beebslop-512.png"))
     }

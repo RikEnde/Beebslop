@@ -4,9 +4,12 @@
 
 package beebslop.desktop
 
+import java.awt.Color
 import java.awt.Image
 import java.awt.RenderingHints
 import java.awt.Taskbar
+import java.awt.geom.Rectangle2D
+import java.awt.geom.RoundRectangle2D
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
@@ -17,78 +20,67 @@ import javax.imageio.ImageIO
 import javax.swing.JFrame
 
 /**
- * The application icon: a pixel-art owl on a red perch, the colour of the
- * Model B's function keys. An owl in the spirit of the BBC Computer Literacy
- * Project, not a copy of its logo. Drawn from a 32 x 32 grid and scaled with
- * nearest-neighbour filtering, so it stays crisp at every size. Adapted from
- * Elkslop's `AppIcon`.
+ * The application icon: the owl of the BBC Computer Literacy Project, which
+ * the Model B was made for, as white dots on a black rounded square. The dots sit on a diagonal
+ * lattice; each is a square with its corners cut, like the original's. Drawn
+ * as shapes at each size rather than scaled from a bitmap, so it stays sharp.
+ * The icon file code is adapted from Elkslop's `AppIcon`.
  */
 object AppIcon {
-    private val ART = arrayOf(
-        "................................",
-        "................................",
-        ".......oo..............oo.......",
-        ".......obo............obo.......",
-        ".......obbo..........obbo.......",
-        ".......obbboooooooooobbbo.......",
-        "......obbbbbbbbbbbbbbbbbbo......",
-        "......obbbbbbbbbbbbbbbbbbo......",
-        ".....obffffffbbbbbbffffffbo.....",
-        ".....offyyyyffbbbbffyyyyffo.....",
-        ".....ofywyyyyfbbbbfwyyyyyfo.....",
-        ".....ofyyppyyfbbbbfyyppyyfo.....",
-        ".....ofyyppyyffbbffyyppyyfo.....",
-        ".....ofyyyyyyffkkffyyyyyyfo.....",
-        ".....offyyyyfffkkfffyyyyffo.....",
-        ".....obffffffbbkkbbffffffbo.....",
-        ".....obbbbbbbbbbbbbbbbbbbbo.....",
-        ".....obbbtbbtbbbbbbtbbtbbbo.....",
-        "....obbbbbbbbbbbbbbbbbbbbbbo....",
-        "....obtbbtbbtbbbbbbtbbtbbtbo....",
-        "....oBbbbbbbbbbbbbbbbbbbbbBo....",
-        "....oBBbtbbtbbbbbbbbtbbtbBBo....",
-        "....oBBbbbbbbbbbbbbbbbbbbBBo....",
-        ".....oBBbbbbbbbbbbbbbbbbBBo.....",
-        ".....oBBBbbbbbbbbbbbbbbBBBo.....",
-        "......oBBBBbbbbbbbbbbBBBBo......",
-        ".......ooollloooooolllooo.......",
-        "...rrrrrrrlrlrrrrrrlrlrrrrrrr...",
-        "...RRRRRRRRRRRRRRRRRRRRRRRRRR...",
-        "................................",
-        "................................",
-        "................................",
+    /** The owl, one character per lattice point: 'o' is a dot. Dots sit where row + column is even. */
+    private val DOTS = arrayOf(
+        "o.o.o.o.o.o.o.o.o",
+        ".o.....o.o.....o.",
+        "o...o...o...o...o",
+        "...o.o.....o.o...",
+        "o...o.......o...o",
+        ".o.....o.o.....o.",
+        "o.o.....o.....o.o",
+        ".o.o.........o...",
+        "o.o.o.o.o.o.o...o",
+        ".o.o.o.o.........",
+        "o.o.o.o.o.......o",
+        ".o.o.o.o.........",
+        "..o.o.o.o.......o",
+        "...o.o.o.o.......",
+        "....o.o.o.o.....o",
+        ".....o.o.o.o.....",
+        "......o.o.o.o...o",
+        ".......o...o.o...",
+        "......o...o...o.o",
+        ".o.o.o.o.o.o...o.",
+        "................o",
     )
 
-    private val PALETTE = mapOf(
-        '.' to 0x00000000,
-        'o' to 0xFF2A221C.toInt(), // outline
-        'b' to 0xFF6B4A2E.toInt(), // feathers
-        'B' to 0xFF4E3520.toInt(), // wing shade
-        't' to 0xFF8A6440.toInt(), // chest flecks
-        'f' to 0xFFE8D8B0.toInt(), // face disc
-        'y' to 0xFFF2C200.toInt(), // eyes
-        'p' to 0xFF101010.toInt(), // pupils
-        'w' to 0xFFFFFFFF.toInt(), // glints
-        'k' to 0xFFE07020.toInt(), // beak
-        'l' to 0xFFE07020.toInt(), // talons
-        'r' to 0xFFC8102E.toInt(), // perch
-        'R' to 0xFF8A0A1E.toInt(), // perch shade
-    )
+    /** The owl's width and height in units of a quarter of the spacing between rows; each dot is 4 units across. */
+    private const val OWL_WIDTH = 68
+    private const val OWL_HEIGHT = 84
 
-    private val base: BufferedImage by lazy {
-        BufferedImage(32, 32, BufferedImage.TYPE_INT_ARGB).apply {
-            for ((y, row) in ART.withIndex()) {
-                for ((x, char) in row.withIndex()) setRGB(x, y, PALETTE.getValue(char))
-            }
-        }
-    }
-
-    /** The icon at [size] x [size] pixels. */
+    /**
+     * The icon at [size] x [size] pixels: the owl on a black rounded square,
+     * shaped and sized like Elkslop's icon, so they sit alike in the Dock.
+     */
     fun render(size: Int): BufferedImage {
         val image = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
         val g = image.createGraphics()
-        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR)
-        g.drawImage(base, 0, 0, size, size, null)
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+        g.color = Color.BLACK
+        val corner = size * 0.36
+        g.fill(RoundRectangle2D.Double(0.0, 0.0, size.toDouble(), size.toDouble(), corner, corner))
+        // The owl fills 3/4 of the height, centred.
+        g.color = Color.WHITE
+        val unit = size * 0.75 / OWL_HEIGHT
+        val left = (size - OWL_WIDTH * unit) / 2
+        val top = (size - OWL_HEIGHT * unit) / 2
+        for ((row, line) in DOTS.withIndex()) {
+            for ((column, char) in line.withIndex()) {
+                if (char != 'o') continue
+                val x = left + 4 * column * unit
+                val y = top + 4 * row * unit
+                g.fill(Rectangle2D.Double(x, y + unit, 4 * unit, 2 * unit))
+                g.fill(Rectangle2D.Double(x + unit, y, 2 * unit, 4 * unit))
+            }
+        }
         g.dispose()
         return image
     }
