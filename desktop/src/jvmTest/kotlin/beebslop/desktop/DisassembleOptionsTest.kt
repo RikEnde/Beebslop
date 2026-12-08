@@ -49,7 +49,7 @@ class DisassembleOptionsTest {
     @Test
     fun stopsAtABreakpoint() {
         val roms = Roms.load(null)
-        val os = roms.os
+        val os = roms.read("os.rom")
         // The IRQ handler, from the OS's vector at $FFFE: the 100 Hz timer interrupts reach it soon.
         val handler = (os[0x3FFE].toInt() and 0xFF) or ((os[0x3FFF].toInt() and 0xFF) shl 8)
         val run = runHeadless(roms, Options(screenshotFrames = 50, breakpoints = listOf(handler)))

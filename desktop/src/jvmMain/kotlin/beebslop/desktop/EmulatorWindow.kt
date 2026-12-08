@@ -4,6 +4,7 @@
 package beebslop.desktop
 
 import beebslop.bbc.BbcLabels
+import beebslop.bbc.BbcModel
 import beebslop.bbc.Disc
 import beebslop.bbc.KeyboardMatrix.Key
 import beebslop.bbc.KeyboardText
@@ -38,8 +39,12 @@ import javax.swing.WindowConstants
 import kotlin.system.exitProcess
 
 /** The emulator window: the picture, the keyboard and the menus. */
-class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listener {
-    private val emulator = Emulator(roms::newMachine, options.sound, this)
+class EmulatorWindow(private val roms: Roms, private val options: Options) : Emulator.Listener {
+    /** The model running now. */
+    @Volatile private var model = options.model
+    private val emulator = Emulator(machineMaker(model), options.sound, this, options.cmosFile)
+    private lateinit var discMenu: JMenu
+    private val modelItems = HashMap<BbcModel, JRadioButtonMenuItem>()
     private val frame = JFrame()
     private val screen = ScreenPanel(emulator)
     private val isMac = System.getProperty("os.name").startsWith("Mac")
@@ -253,6 +258,16 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
                 resume()
                 emulator.powerCycle()
             })
+            add(JMenu("Restart As").apply {
+                val group = ButtonGroup()
+                for (m in BbcModel.entries) {
+                    val choice = JRadioButtonMenuItem(m.title + if (m == BbcModel.DEFAULT) " (default)" else "", m == this@EmulatorWindow.model)
+                    choice.addActionListener { changeModel(m) }
+                    group.add(choice)
+                    add(choice)
+                    modelItems[m] = choice
+                }
+            })
             addSeparator()
             add(JCheckBoxMenuItem("Sound", options.sound).apply {
                 isEnabled = options.sound
@@ -293,10 +308,8 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
             }.also { fastLoadingItem = it })
         })
         add(JMenu("Disc").apply {
-            if (!emulator.hasDiscs) {
-                isEnabled = false
-                toolTipText = "No disc interface: put dnfs.rom in the ROM directory"
-            }
+            discMenu = this
+            updateDiscMenu()
             for (drive in 0..1) add(createDriveMenu(drive))
         })
         add(JMenu("Debug").apply {
@@ -409,8 +422,41 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
         updateTitle()
     }
 
+    /** Makes [model] machines; with --no-dfs, the Model B has no disc interface. */
+    private fun machineMaker(model: BbcModel): (ByteArray?) -> beebslop.bbc.BbcMachine = { cmos -> roms.newMachine(model, cmos) }
+
+    /** [model] has a disc interface: its own 1770, or the Model B's with DNFS. */
+    private fun hasDiscs(model: BbcModel) = model.has1770 || model == BbcModel.B && roms.hasDfs
+
+    /** Switch off and start again as [newModel], with the same tape and discs. */
+    private fun changeModel(newModel: BbcModel) {
+        if (newModel == model) return
+        try {
+            roms.forModel(newModel)
+        } catch (e: IOException) {
+            JOptionPane.showMessageDialog(frame, "Can't start a ${newModel.title}:\n${e.message}", "Beebslop", JOptionPane.ERROR_MESSAGE)
+            modelItems[model]?.isSelected = true
+            return
+        }
+        model = newModel
+        resume()
+        emulator.changeMachine(machineMaker(newModel))
+        updateDiscMenu()
+        updateTitle()
+    }
+
+    private fun updateDiscMenu() {
+        val available = hasDiscs(model)
+        discMenu.isEnabled = available
+        discMenu.toolTipText = when {
+            available -> null
+            model == BbcModel.A -> "The Model A has no disc interface"
+            else -> "No disc interface: put dnfs.rom in the ROM directory"
+        }
+    }
+
     private fun updateTitle() {
-        frame.title = "Beebslop - BBC Micro Model B" +
+        frame.title = "Beebslop - BBC Micro ${model.title}" +
             (if (capsLock) "  [CAPS]" else "") +
             (if (shiftLock) "  [SHIFT LOCK]" else "") +
             (if (naturalLayout) "  [NATURAL]" else "") +
@@ -582,6 +628,9 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
             Insert Tape also takes BASIC (.bas) and assembler (.asm) sources, and builds them.
             To save, use Tape > New Blank Tape, SAVE "NAME", then Tape > Save Tape As.
             Tape > Fast Loading skips the wait; [MOTOR] shows the motor is running.
+
+            Machine > Restart As switches to another model: Model A, B, B+64, B+128 or
+            Master 128. The tape and discs stay in; the Master keeps its CMOS RAM.
 
             Discs: insert one from the Disc menu, then SHIFT+BREAK to boot it, or *CAT.
             Changes are saved back to the image file; [DISC] shows the drives are running.

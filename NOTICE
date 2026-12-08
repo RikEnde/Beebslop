@@ -14,7 +14,8 @@ UefTape.kt and UlaCassette.kt), desktop/.../TapeFile.kt, desktop/.../KeyMapping.
 desktop/.../NaturalKeyboard.kt, desktop/.../AudioOutput.kt and
 desktop/.../AppIcon.kt (the icon file code).
 
-The BBC Microcomputer ROM images (roms/os.rom, roms/basic.rom, roms/dnfs.rom) are copyright
+The BBC Microcomputer ROM images (roms/os.rom, roms/basic.rom, roms/dnfs.rom,
+roms/bplus/*.rom, roms/master/*.rom) are copyright
 Acorn Computers Ltd and are included without a licence; they are not covered by
 the BSD License. See LICENSES/LicenseRef-Acorn-ROM.txt.
 
@@ -22,6 +23,11 @@ The cassette images (tapes/*.uef) and the Welcome disc image
 (discs/welcome.ssd) are copyright Acorn Computers Ltd and are included on the
 same terms. See tapes/README.md and discs/README.md. The blank disc images
 (discs/blank-*) are made by Beebslop, under its BSD 3-Clause License.
+
+bbc/.../Wd1770.kt is adapted from the WD1772 disc controller of Arcslop
+(https://github.com/RikEnde/arcslop), Copyright 2026 The Arcslop contributors,
+under the same BSD 3-Clause License. The --model and --cmos options and the
+Restart As menu follow Arcslop's.
 
 bbc/src/jvmTest/.../TapeLoadTest.kt is adapted from Elkslop's TapeLoadTest.kt,
 desktop/.../IconExport.kt and desktop/src/jvmTest/.../DisassembleOptionsTest.kt
@@ -63,6 +69,10 @@ commit e1c41b59c0027df7290229f6008393e5ab72013c), which use the same BSD
   Fdc8271.kt, BbcMachine.kt: src/devices/bus/bbc/fdc/acorn.cpp,
     src/mame/acorn/bbc_m.cpp
     copyright-holders: Nigel Barnes; Gordon Jefferyes, Nigel Barnes
+  BbcModel.kt, BbcMemoryBus.kt, PagedRoms.kt, BbcMachine.kt (the Model A,
+    B+ and Master): src/mame/acorn/bbcb.cpp, src/mame/acorn/bbcbp.cpp,
+    src/mame/acorn/bbcm.cpp
+    copyright-holders: Gordon Jefferyes, Nigel Barnes
 
   license: BSD-3-Clause
 
@@ -108,8 +118,15 @@ not included in any built library:
 
 - 6502-vectors.jsonl.gz: SingleStepTests 65x02,
   Copyright (c) 2024 Thomas Harte et al. MIT License.
-- 6502_functional_test.bin, 6502_functional_test.a65: Klaus Dormann's 6502
-  functional test. GNU General Public License v3.0 or later.
+- 6502_functional_test.bin, 6502_functional_test.a65,
+  65c02_extended_opcodes_test.bin, 65C02_extended_opcodes_test.a65c: Klaus
+  Dormann's 6502 functional test and 65C02 extended opcodes test. GNU General
+  Public License v3.0 or later.
+- 65c02_decimal_test.bin, 6502_decimal_test.a65: Bruce Clark's decimal mode
+  test, public domain; see LICENSES/LicenseRef-Public-Domain.txt.
+
+Tom Seddon's b2 (https://github.com/tom-seddon/b2, GPL-3.0) was consulted for
+facts about the B+ and Master hardware; no code was copied from it.
 
 Provenance and pinned versions: cpu/src/jvmTest/resources/reference/README.md.
 

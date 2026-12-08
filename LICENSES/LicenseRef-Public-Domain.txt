@@ -1,0 +1,8 @@
+Public domain
+
+The author has placed this work in the public domain. Bruce Clark's decimal
+mode test (6502_decimal_test.a65) says: "Written by Bruce Clark. This code is
+public domain."
+
+Anyone may copy, modify, publish, use, compile, sell or distribute it, for
+any purpose, without restriction.

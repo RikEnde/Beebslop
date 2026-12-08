@@ -1,7 +1,8 @@
 # Beebslop
 
-An emulator of the Acorn BBC Microcomputer Model B, in Kotlin Multiplatform.
-It is built the same way as its sibling
+An emulator of the Acorn BBC Microcomputer, in Kotlin Multiplatform: the
+Model A, Model B, B+64, B+128 and Master 128. By default it is a Model B with
+Acorn's disc interface. It is built the same way as its sibling
 [Elkslop](https://github.com/RikEnde/elkslop), an Acorn Electron emulator: a
 platform-free emulation core, a Swing desktop front end, and headless tests that
 run the real ROMs.
@@ -11,6 +12,7 @@ run the real ROMs.
 ```sh
 ./run.sh                           # open the emulator window
 ./run.sh --scale 2                 # a 1408 x 1056 window
+./run.sh --model Master            # a Master 128
 ./run.sh --screenshot boot.png     # no window: boot, save a PNG, exit
 ./run.sh --tape tapes/welcome-english.uef --type 'CHAIN ""\n'   # load and run from tape
 ./run.sh --disc discs/welcome.ssd --boot                         # boot a disc
@@ -26,7 +28,9 @@ To run without Gradle or Java installed, see [Standalone app](#standalone-app).
 
 | Option | Meaning |
 |---|---|
-| `--roms DIR` | Directory with `os.rom`, `basic.rom` and `dnfs.rom` (default: built in) |
+| `--model NAME` | `A`, `B`, `B+64` (or `B+`), `B+128` or `Master` (default: `B`); see [Models](#models) |
+| `--roms DIR` | Directory with the ROMs (default: built in); see [Models](#models) for the files |
+| `--cmos FILE` | Where the Master's CMOS RAM is kept (default: `~/.beebslop/cmos.bin`); a missing file starts with the factory settings. Without a window, it is used and saved only if this is given |
 | `--scale 1\|2` | Window size; 1 is 704 x 528 (default: 1) |
 | `--screenshot FILE` | Run without a window, save a PNG of the picture, then exit |
 | `--disassemble A-B` | Run without a window, then print the machine code from hex address A to B, as in `--disassemble FFE3-FFF9`; with `--screenshot`, the picture comes from the same run |
@@ -38,18 +42,56 @@ To run without Gradle or Java installed, see [Standalone app](#standalone-app).
 | `--disc FILE` | Put an SSD or DSD disc image in drive 0 |
 | `--disc1 FILE` | Put an SSD or DSD disc image in drive 1 |
 | `--boot` | Press SHIFT+BREAK at power-on, to boot the disc in drive 0 |
-| `--no-dfs` | Leave out the disc interface, even if `dnfs.rom` is there |
+| `--no-dfs` | Leave out the Model B's disc interface, even if `dnfs.rom` is there |
 | `--type TEXT` | Type TEXT after boot; `\n` starts a new line |
 | `--no-sound` | Run without sound |
 | `--log-keys` | Print each host key event and the BBC key it maps to |
 
 The window shows the picture and runs in real time. **Machine** has Pause
-(Cmd+P, or Ctrl+Shift+P off macOS), Power Cycle and a Sound switch; **Edit** has Paste as Typing;
+(Cmd+P, or Ctrl+Shift+P off macOS), Power Cycle, Restart As (switch to another
+model, keeping the tape, the discs and the Master's CMOS RAM) and a Sound switch; **Edit** has Paste as Typing;
 **Tape** inserts, rewinds, ejects and saves cassettes, and turns on Fast Loading;
 **Disc** inserts, ejects, write-protects and saves the discs in drives 0 and 1;
 **Keys** has BREAK and its variants, keys a host keyboard lacks, f0-f9 and the
 keyboard layout; **Debug** opens the debugger; **View** sets the size;
 **Help > Keyboard** lists the keys.
+
+### Models
+
+| Model | CPU | Memory | ROMs | Discs |
+|---|---|---|---|---|
+| A | 6502 | 16 KiB | MOS 1.20, BASIC II | None |
+| B | 6502 | 32 KiB | MOS 1.20, BASIC II, DNFS 1.20 | 8271 |
+| B+64 | 6502 | 32 KiB, 20 KiB shadow, 12 KiB paged | MOS 2.00, BASIC II, DFS 2.26 | WD1770 |
+| B+128 | 6502 | as the B+64, and 64 KiB sideways RAM in banks 0, 1, 12 and 13 | as the B+64 | WD1770 |
+| Master 128 | 65C12 | 32 KiB, 20 KiB shadow, 4 KiB ANDY, 8 KiB HAZEL, 64 KiB sideways RAM in banks 4-7 | MOS 3.20 and its seven paged ROMs | WD1770 |
+
+The ROM files, built in or in the `--roms` directory:
+
+| Model | Files |
+|---|---|
+| A | `os.rom`, `basic.rom` |
+| B | `os.rom`, `basic.rom`, and `dnfs.rom` for discs |
+| B+64, B+128 | `bplus/os.rom` (MOS 2.00), `basic.rom`, `bplus/dfs.rom` (Acorn 1770 DFS 2.26) |
+| Master 128 | `master/mos.rom` (MOS 3.20), and in banks 9-15 `master/dfs.rom` (DFS 2.24), `viewsht.rom` (ViewSheet), `edit.rom` (Edit), `basic4.rom` (BASIC IV), `adfs.rom` (ADFS 1.50), `view.rom` (View 3.0) and `terminal.rom` (Terminal) |
+
+The Model A is the B's board with half the RAM and without the user VIA and
+the disc interface. Its 16 KiB repeats at `&4000`, so the OS finds 16K, and
+modes 0-3, which need more screen memory, are refused with `Bad MODE`.
+
+The B+ and Master can show the screen from shadow RAM, leaving main RAM free
+for programs: `MODE 128+n` selects one, and on the Master so does
+`*SHADOW`. The B+128's banner says `Acorn OS 128K`.
+
+The Master keeps its `*CONFIGURE` settings in the CMOS RAM of its clock chip,
+saved in `~/.beebslop/cmos.bin`. A missing file starts with the factory
+settings: BASIC IV, DFS, MODE 7, no boot, `DELAY 32`, `REPEAT 8`. As on a real
+Master, holding R at power-on clears the CMOS RAM; after BREAK, `*CONFIGURE LANG
+12` and `*CONFIGURE FILE 9` get BASIC and the DFS back. The clock is the host's
+local time; MOS 3.20 shows the year as `19` and the last two digits.
+
+Not emulated: the Master's numeric keypad, cartridge sockets and Econet; the
+Tube on any model.
 
 ### Disassembler
 
@@ -204,8 +246,11 @@ ported; the same sources build for both machines.
 
 ### Discs
 
-With `dnfs.rom` (built in, or in the `--roms` directory), the machine has Acorn's disc interface and boots with
-DFS: the banner says `Acorn DFS`, and PAGE is `&1900` instead of `&0E00`.
+With `dnfs.rom` (built in, or in the `--roms` directory), the Model B has Acorn's disc interface and boots with
+DFS: the banner says `Acorn DFS`, and PAGE is `&1900` instead of `&0E00`. The
+B+ and Master have a WD1770 on the board, with Acorn's 1770 DFS; the Model A
+has no disc interface. The 1770 reads and writes the same SSD and DSD images,
+at single density, so ADFS discs, which are double density, can't be used yet.
 **Disc > Drive 0 > Insert Disc...** (or Drive 1) puts an SSD or DSD image in a
 drive. SHIFT+BREAK boots the disc in drive 0, `*CAT` lists it, and
 `CHAIN "NAME"` runs a BASIC program. A disc has no "next file", so `CHAIN ""`
@@ -282,7 +327,7 @@ The production code is in `cpu/src/commonMain/kotlin/beebslop/cpu`.
   an IRQ or NMI, or idled halted.
 - `Disassembler.kt`: a listing of any range of memory, read through a
   side-effect-free `peek`, with undocumented opcodes marked and optional names
-  for addresses.
+  for addresses; for the NMOS 6502, or the 65C12 with `cmos = true`.
 - `Debugger.kt`: breakpoints, step into, over and out, and run to an address.
   It never runs the CPU: the machine's loop asks `shouldStop(cpu)` before each
   step and calls `stepped(cpu)` after, so timing and interrupt lines stay the
@@ -347,6 +392,14 @@ tests/debuggers. It is not an exact whole-machine save-state facility.
 - Page-crossing cycles, taken-branch cycles, dummy accesses, and RMW double writes.
 - Reset, BRK, IRQ, NMI, RTI, and the status-byte conventions for stack operations.
 - IRQ-mask delay after CLI, SEI, and PLP; immediate mask restoration after RTI.
+- With `cmos = true`, the Master's 65C12 (`InstructionSet.cmos`): BRA, PHX,
+  PHY, PLX, PLY, STZ, TRB, TSB, INC A, DEC A, the new BIT modes, `(zp)`
+  addressing and `JMP (abs,X)`; valid N and Z in decimal mode, with its extra
+  cycle; D cleared by interrupts and BRK; `JMP (abs)` without the page-wrap bug;
+  shifts and rotates with absolute X a cycle shorter without a page crossing;
+  dummy reads where the NMOS chip writes twice or reads the wrong page; and
+  every other opcode a NOP of the 65C02's length and timing. It has no Rockwell
+  bit instructions, WAI or STP, as on the 65C12.
 
 IRQ is level-sensitive: set `irqAsserted` and leave it set until its source is
 cleared. `requestNmi()` represents one active NMI edge and latches a pending
@@ -401,6 +454,9 @@ addition/subtraction cases.
 - [Klaus Dormann's functional test](https://github.com/Klaus2m5/6502_65C02_functional_tests),
   starting at $0400 and requiring the success loop at $3469, with an instruction
   limit to make failures terminate.
+- The same suite's 65C02 extended opcodes test, built without the Rockwell and
+  WDC instructions, on the 65C12, to its success loop at $23F0; and Bruce
+  Clark's decimal mode test, built for the 65C02.
 
 See `cpu/src/jvmTest/resources/reference/README.md` for provenance and licenses.
 These tests establish the CPU behavior above; they do not establish
@@ -412,9 +468,10 @@ The production code is in `bbc/src/commonMain/kotlin/beebslop/bbc`.
 
 | File | Contents |
 |---|---|
-| `BbcMachine.kt` | One Model B: the chips and their wiring, with BASIC in ROM 15 |
-| `BbcMemoryBus.kt` | Address decoding, per the *Advanced User Guide*, chapter 17 |
-| `PagedRoms.kt` | The four paged ROM sockets and ROMSEL |
+| `BbcModel.kt` | The models and how they differ |
+| `BbcMachine.kt` | One machine of a model: the chips and their wiring, with BASIC in ROM 15 on the A and B |
+| `BbcMemoryBus.kt` | Address decoding, per the *Advanced User Guide*, chapter 17, and the B+ and Master's shadow and paged RAM and ACCCON |
+| `PagedRoms.kt` | The paged ROM sockets and sideways RAM, and ROMSEL |
 | `Sheila.kt` | The SHEILA device table and the `IoDevice` interface |
 | `BbcClock.kt` | Machine time in 2 MHz ticks, with 1 MHz cycle stretching |
 | `Via6522.kt` | The 6522 VIA, used twice: the system VIA and the user VIA |
@@ -433,7 +490,10 @@ The production code is in `bbc/src/commonMain/kotlin/beebslop/bbc`.
 | `SerialUla.kt` | The serial ULA: cassette cells, motor relay and baud clocks |
 | `Tape.kt` | A cassette: playing, recording, and reading and writing UEF images |
 | `Disc.kt` | A floppy disc as tracks of sectors with ID fields, and SSD/DSD images |
+| `DiscController.kt` | A drive, and what the machine needs of a disc controller |
 | `Fdc8271.kt` | The 8271 disc controller and its two drives, with rotation timing |
+| `Wd1770.kt` | The B+ and Master's WD1770 disc controller and its drive control latch |
+| `Mc146818.kt` | The Master's clock, with its CMOS RAM, on the system VIA |
 | `BbcLabels.kt` | Names for the OS entry points, the vectors and the SHEILA registers, for the disassembler and the debugger |
 
 ### Memory map
@@ -456,7 +516,7 @@ The production code is in `bbc/src/commonMain/kotlin/beebslop/bbc`.
 | `&30-&3F` | ROMSEL | 2 MHz | Yes |
 | `&40-&5F` | System VIA | 1 MHz | Yes, without the shift register |
 | `&60-&7F` | User VIA | 1 MHz | Yes, with nothing on its ports |
-| `&80-&9F` | 8271 disc controller | 2 MHz | With `dnfs.rom`; otherwise reads `&FF` |
+| `&80-&9F` | 8271 disc controller | 2 MHz | With `dnfs.rom`; otherwise reads `&FF`. The B+ has its WD1770 here: the drive control latch at `&80`, the 1770 at `&84-&87` |
 | `&A0-&BF` | 68B54 ADLC (Econet) | 2 MHz | No |
 | `&C0-&DF` | uPD7002 ADC | 1 MHz | No |
 | `&E0-&FF` | Tube | 2 MHz | No |
@@ -466,7 +526,31 @@ The address ranges are from the *Advanced User Guide*, chapter 17. The list of
 [BeebWiki: Cycle stretching](https://beebwiki.mdfs.net/Cycle_stretching). SHEILA
 addresses with no device attached read `&FE`, and the empty disc controller slot
 reads `&FF` when no disc interface is fitted, as in MAME. Real hardware leaves
-the data bus floating, and emulators differ: b2 returns 0.
+the data bus floating, and emulators differ: b2 returns 0. The Model A has no
+user VIA, so `&60-&7F` reads `&FE` there.
+
+**The B+ and Master** add RAM, paged by ROMSEL bit 7 and the access control
+register ACCCON at `&FE34`. This follows MAME's `bbcbp.cpp` and `bbcm.cpp`,
+and Tom Seddon's notes in [b2](https://github.com/tom-seddon/b2).
+
+| | B+ | Master 128 |
+|---|---|---|
+| ROMSEL | Bits 0-3 pick one of 16 banks; bit 7 pages RAM in at `&8000` | The same; it reads back |
+| Paged RAM | 12 KiB at `&8000-&AFFF` | 4 KiB (ANDY) at `&8000-&8FFF` |
+| Shadow RAM | 20 KiB at `&3000-&7FFF`: ACCCON bit 7 shows it, and gives it to code in the VDU driver, `&C000-&DFFF` (and `&A000-&AFFF` with the paged RAM in) | The same 20 KiB: ACCCON bit 0 (D) shows it; bit 2 (X) gives it to all code, bit 1 (E) to the VDU driver unless HAZEL is in |
+| HAZEL | | 8 KiB at `&C000-&DFFF` over the MOS, with ACCCON bit 3 (Y) |
+| Other ACCCON bits | | Bit 6 (TST) reads the MOS at `&FC00-&FEFF`; bit 7 (IRR) asserts IRQ |
+
+The CPU tells the bus where each instruction starts, which is how the bus
+knows whether the VDU driver is running.
+
+On the Master, SHEILA is laid out differently: the 6845, ACIA and serial ULA
+as on the B, the ADC at `&18-&1F` (not emulated), the video ULA at `&20-&23`,
+the 1770's drive control latch at `&24` and the 1770 at `&28-&2B`, ROMSEL at
+`&30`, ACCCON at `&34`, and the VIAs at `&40-&7F`. The MC146818 clock hangs off
+the system VIA: port A is its data bus, port B bits 6 and 7 its chip select and
+address strobe, and latch bits 1 and 2, the B's speech lines, its read and data
+strobe lines.
 
 **Paged ROMs.** The board has four sockets, which the *Advanced User Guide*
 numbers as ROMs 12-15 (chapter 21). ROMSEL is write-only, and without an
@@ -781,7 +865,8 @@ See [`ACKNOWLEDGEMENTS.md`](ACKNOWLEDGEMENTS.md).
 
 ## ROMs
 
-`roms/` holds the two ROMs the Model B needs, and the disc filing system. The
+`roms/` holds the two ROMs the Model B needs, and the disc filing system;
+`roms/bplus/` and `roms/master/` hold the B+ and Master's. The
 desktop build copies them into its jar and app. They are copyright Acorn Computers Ltd and are included without a licence; see
 [`LICENSES/LicenseRef-Acorn-ROM.txt`](LICENSES/LicenseRef-Acorn-ROM.txt).
 
@@ -798,3 +883,19 @@ The first two were taken from [b2](https://github.com/tom-seddon/b2)'s
 most disc-equipped Model Bs had. Its NFS half finds no Econet hardware, and
 stays quiet. The BASIC image is byte-identical to Elkslop's,
 because the Electron runs the same BASIC II.
+
+| File | Contents | SHA-1 |
+|---|---|---|
+| `roms/bplus/os.rom` | MOS 2.00 | `1a663b9d1022aeea65f07d3d1d6e0a4ad81c0330` |
+| `roms/bplus/dfs.rom` | Acorn 1770 DFS 2.26 | `cf2ebc422a8d24ec6f1a0320520c38a0e704109a` |
+| `roms/master/mos.rom` | MOS 3.20 | `04d5876999f93fc61a18f172b1fbb3b75db733ac` |
+| `roms/master/dfs.rom` | DFS 2.24 | `cff80460954b3b9f75c83bd6a301c45d24d118a6` |
+| `roms/master/adfs.rom` | ADFS 1.50 | `7557e99be10d81c0395df2dc6c2f8e2f95896c29` |
+| `roms/master/basic4.rom` | BASIC IV | `c45fd3c0abdcd32b78d2288addd2a777b19e9a1d` |
+| `roms/master/edit.rom` | Edit | `96d209441f4cabacf3d4e8e9da68cce918ea923e` |
+| `roms/master/view.rom` | View 3.0 | `14820174e8ea802f1ae95186285a4592fd519699` |
+| `roms/master/viewsht.rom` | ViewSheet | `b7e85a55f517959912422b02248a03a4d32f6998` |
+| `roms/master/terminal.rom` | Terminal | `d990f41a3a0605127083a3cf7a3a676dd30423ef` |
+
+All are 16 KiB, from b2's `etc/roms/`: `B+MOS.rom`, `acorn/DFS-2.26.rom`, and
+the `M128/3.20` set.

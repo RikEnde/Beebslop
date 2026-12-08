@@ -30,6 +30,12 @@ SPDX-FileCopyrightText = "1981-1982 Acorn Computers Ltd"
 SPDX-License-Identifier = "LicenseRef-Acorn-ROM"
 
 [[annotations]]
+path = ["roms/bplus/*.rom", "roms/master/*.rom"]
+precedence = "override"
+SPDX-FileCopyrightText = "1982-1986 Acorn Computers Ltd"
+SPDX-License-Identifier = "LicenseRef-Acorn-ROM"
+
+[[annotations]]
 path = ["discs/blank-*.ssd", "discs/blank-*.dsd"]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 The Beebslop contributors"
@@ -66,8 +72,19 @@ SPDX-License-Identifier = "MIT"
 path = [
     "cpu/src/jvmTest/resources/reference/6502_functional_test.bin",
     "cpu/src/jvmTest/resources/reference/6502_functional_test.a65",
+    "cpu/src/jvmTest/resources/reference/65c02_extended_opcodes_test.bin",
+    "cpu/src/jvmTest/resources/reference/65C02_extended_opcodes_test.a65c",
     "cpu/src/jvmTest/resources/reference/klaus-LICENSE.txt",
 ]
 precedence = "override"
 SPDX-FileCopyrightText = "Klaus Dormann"
 SPDX-License-Identifier = "GPL-3.0-or-later"
+
+[[annotations]]
+path = [
+    "cpu/src/jvmTest/resources/reference/65c02_decimal_test.bin",
+    "cpu/src/jvmTest/resources/reference/6502_decimal_test.a65",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "Bruce Clark"
+SPDX-License-Identifier = "LicenseRef-Public-Domain"

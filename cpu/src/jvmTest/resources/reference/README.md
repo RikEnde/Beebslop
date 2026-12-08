@@ -52,3 +52,30 @@ Source SHA-256:
 License: GPL-3.0; see the upstream source header and `klaus-LICENSE.txt`.
 The fixture and its source/license are kept together. The test runner loads the
 binary into an emulated RAM image; it is not included in the production library.
+
+## Klaus Dormann 65C02 extended opcodes test
+
+The same repository's `65C02_extended_opcodes_test.a65c`, assembled with
+`wdc_op = 0` and `rkwl_wdc_op = 0`: the 65C02 instructions without the
+Rockwell bit instructions or WDC's WAI and STP, which is the 65C12's set, and
+with `zero_page` at 0. `65c02_extended_opcodes_test.bin` is that build, as
+Tom Seddon's b2 emulator carries it (`etc/6502_65C02_functional_tests`). The
+source it was built from is included. Start PC: $0400. Success trap: $23F0.
+
+Binary SHA-256:
+`a62e46a6c75dd0e820fb9417edae57b0a73be37f2a0a3274469d605dedce0df2`
+
+License: GPL-3.0, as above.
+
+## Bruce Clark decimal mode test
+
+`6502_decimal_test.a65`, from the same repository, checks ADC and SBC in
+decimal mode against predictions computed in binary. `65c02_decimal_test.bin`
+is it assembled for the 65C02 (`cputype = 1`), with every check on, as b2
+carries it. It loads at $0200 and starts there; it ends at $024E with
+`ERROR` ($0B) 0 if it passed.
+
+Binary SHA-256:
+`b19cf0b75bf22ebc3164d1529e78dbd28509997e38da1d758254420c792141a5`
+
+License: public domain ("Written by Bruce Clark. This code is public domain.").

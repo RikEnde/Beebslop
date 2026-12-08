@@ -4,6 +4,7 @@
 package beebslop.desktop
 
 import beebslop.bbc.BbcMachine
+import beebslop.bbc.BbcModel
 import beebslop.cpu.Debugger
 import beebslop.cpu.Disassembler
 import beebslop.bbc.KeyboardMatrix.Key
@@ -26,7 +27,13 @@ const val BOOT_FRAMES = 100
 const val SHIFT_BREAK_FRAMES = 25
 
 const val USAGE = """Usage: beebslop [options]
-  --roms DIR          Directory with os.rom, basic.rom and dnfs.rom (default: built in)
+  --model NAME        A, B, B+64, B+128 or Master (default: B)
+  --roms DIR          Directory with the ROMs (default: built in): os.rom,
+                      basic.rom and dnfs.rom; bplus/os.rom and bplus/dfs.rom;
+                      and master/mos.rom with the Master's paged ROMs
+  --cmos FILE         Where the Master's CMOS RAM is kept (default:
+                      ~/.beebslop/cmos.bin); a missing file starts with the
+                      factory settings. Without a window, only if this is given
   --scale 1|2         Window size; 1 is 704 x 528 (default: 1)
   --screenshot FILE   Run without a window, save a PNG of the picture, then exit
   --disassemble A-B   Run without a window, then print the machine code from hex address
@@ -44,14 +51,19 @@ const val USAGE = """Usage: beebslop [options]
   --disc FILE         Put an SSD or DSD disc image in drive 0
   --disc1 FILE        Put an SSD or DSD disc image in drive 1
   --boot              Press SHIFT+BREAK at power-on, to boot the disc in drive 0
-  --no-dfs            Leave out the disc interface, even if dnfs.rom is there
+  --no-dfs            Leave out the Model B's disc interface, even if dnfs.rom is there
   --type TEXT         Type TEXT after boot; \n starts a new line
   --no-sound          Run without sound
   --log-keys          Print each host key event and the BBC key it maps to"""
 
 data class Options(
+    val model: BbcModel = BbcModel.DEFAULT,
     /** Null means the ROMs built into the jar. */
     val romDirectory: File? = null,
+    /** Where the Master's CMOS RAM is kept. */
+    val cmosFile: File? = File(System.getProperty("user.home"), ".beebslop/cmos.bin"),
+    /** True if --cmos was given: a headless run only uses and saves the file then. */
+    val cmosGiven: Boolean = false,
     val scale: Int = 1,
     val screenshot: File? = null,
     /** Frames to run before the screenshot or the listing. */
@@ -80,6 +92,12 @@ data class Options(
             while (i < args.size) {
                 options = when (val arg = args[i]) {
                     "--roms" -> options.copy(romDirectory = File(value()))
+                    "--model" -> options.copy(model = value().let { name ->
+                        BbcModel.named(name) ?: throw IllegalArgumentException(
+                            "--model must be one of " + BbcModel.entries.joinToString(", ") { it.shortName },
+                        )
+                    })
+                    "--cmos" -> options.copy(cmosFile = File(value()), cmosGiven = true)
                     "--scale" -> options.copy(scale = value().toIntOrNull()?.takeIf { it in 1..2 }
                         ?: throw IllegalArgumentException("--scale must be 1 or 2"))
                     "--screenshot" -> options.copy(screenshot = File(value()))
@@ -135,44 +153,85 @@ data class Options(
 }
 
 /**
- * The ROMs (© Acorn): the two a standard Model B needs, and the disc filing
- * system, which fits the disc interface if present. The build copies
- * roms/os.rom, roms/basic.rom and roms/dnfs.rom into the jar, so it runs from
- * anywhere; --roms DIR reads them from a directory instead.
+ * The ROMs (© Acorn), read as each model needs them:
+ *
+ * | Model | Files |
+ * |---|---|
+ * | A | `os.rom` (MOS 1.20), `basic.rom` (BASIC II) |
+ * | B | as the A, and `dnfs.rom` (DNFS 1.20) for the disc interface |
+ * | B+64, B+128 | `bplus/os.rom` (MOS 2.00), `basic.rom`, `bplus/dfs.rom` (DFS 2.26) |
+ * | Master 128 | `master/mos.rom` (MOS 3.20) and its paged ROMs: `dfs.rom`, `viewsht.rom`, `edit.rom`, `basic4.rom`, `adfs.rom`, `view.rom`, `terminal.rom` |
+ *
+ * The build copies them into the jar, so it runs from anywhere; --roms DIR
+ * reads them from a directory instead. Without [dfs], or without dnfs.rom,
+ * the Model B has no disc interface.
  */
-class Roms(val os: ByteArray, val basic: ByteArray, val dfs: ByteArray?) {
-    fun newMachine() = BbcMachine(os, basic, dfs)
+class Roms private constructor(private val directory: File?, private val dfs: Boolean) {
+    private val images = HashMap<String, ByteArray>()
+
+    /** The Model B has its disc interface. */
+    val hasDfs: Boolean get() = dfs && exists(DFS)
+
+    /** [name], such as `master/mos.rom`, which must be 16 KiB. */
+    fun read(name: String): ByteArray = images.getOrPut(name) {
+        val (where, bytes) = if (directory == null) {
+            val stream = builtIn(name) ?: throw IOException("The built-in $name is missing from the jar")
+            "Built-in $name" to stream.use { it.readBytes() }
+        } else {
+            val file = File(directory, name)
+            if (!file.isFile) throw IOException("Missing ${file.absolutePath}")
+            // Check before reading, so a wrong file can't be huge.
+            if (file.length() != 0x4000L) {
+                throw IOException("${file.absolutePath} must be 16 KiB, was ${file.length()} bytes")
+            }
+            file.absolutePath to file.readBytes()
+        }
+        if (bytes.size != 0x4000) throw IOException("$where must be 16 KiB, was ${bytes.size} bytes")
+        bytes
+    }
+
+    private fun builtIn(name: String) = Roms::class.java.getResourceAsStream(RESOURCES + name)
+
+    private fun exists(name: String): Boolean =
+        if (directory == null) builtIn(name)?.use { true } == true else File(directory, name).isFile
+
+    /** The OS and the paged ROMs by bank for [model]; throws if one is missing. */
+    fun forModel(model: BbcModel): Pair<ByteArray, Map<Int, ByteArray>> = when (model) {
+        BbcModel.A -> read("os.rom") to mapOf(15 to read("basic.rom"))
+        BbcModel.B -> read("os.rom") to buildMap {
+            put(15, read("basic.rom"))
+            if (hasDfs) put(14, read(DFS))
+        }
+        BbcModel.B_PLUS_64, BbcModel.B_PLUS_128 ->
+            read("bplus/os.rom") to mapOf(15 to read("basic.rom"), 14 to read("bplus/dfs.rom"))
+        BbcModel.MASTER_128 -> read("master/mos.rom") to MASTER_BANKS.mapValues { (_, name) -> read("master/$name") }
+    }
+
+    /**
+     * A [model] just switched on, with the Master's CMOS RAM from [cmos], or
+     * the factory settings if it is null.
+     */
+    fun newMachine(model: BbcModel = BbcModel.DEFAULT, cmos: ByteArray? = null): BbcMachine {
+        val (os, paged) = forModel(model)
+        return BbcMachine(model, os, paged, discInterface = model.has1770 || model == BbcModel.B && hasDfs, cmos = cmos)
+    }
 
     companion object {
         const val DFS = "dnfs.rom"
         private const val RESOURCES = "/beebslop/roms/"
 
+        /** The Master 128's paged ROMs, as MOS 3.20 has them. */
+        val MASTER_BANKS = mapOf(
+            9 to "dfs.rom", 10 to "viewsht.rom", 11 to "edit.rom", 12 to "basic4.rom",
+            13 to "adfs.rom", 14 to "view.rom", 15 to "terminal.rom",
+        )
+
         /**
-         * Loads the ROMs from [directory], or the built-in ones if it is null.
-         * Without [dfs], or without dnfs.rom, there is no disc interface.
+         * The ROMs in [directory], or the built-in ones if it is null; [model]'s
+         * are read now, so a missing one is reported at once.
          */
-        fun load(directory: File?, dfs: Boolean = true): Roms {
-            fun builtIn(name: String) = Roms::class.java.getResourceAsStream(RESOURCES + name)
-            fun read(name: String): ByteArray {
-                val (where, bytes) = if (directory == null) {
-                    val stream = builtIn(name) ?: throw IOException("The built-in $name is missing from the jar")
-                    "Built-in $name" to stream.use { it.readBytes() }
-                } else {
-                    val file = File(directory, name)
-                    if (!file.isFile) throw IOException("Missing ${file.absolutePath}")
-                    // Check before reading, so a wrong file can't be huge.
-                    if (file.length() != 0x4000L) {
-                        throw IOException("${file.absolutePath} must be 16 KiB, was ${file.length()} bytes")
-                    }
-                    file.absolutePath to file.readBytes()
-                }
-                if (bytes.size != 0x4000) throw IOException("$where must be 16 KiB, was ${bytes.size} bytes")
-                return bytes
-            }
-            val hasDfs = if (directory == null) builtIn(DFS)?.use { true } == true else File(directory, DFS).isFile
-            val disc = if (dfs && hasDfs) read(DFS) else null
-            return Roms(read("os.rom"), read("basic.rom"), disc)
-        }
+        fun load(directory: File?, dfs: Boolean = true, model: BbcModel = BbcModel.DEFAULT): Roms =
+            Roms(directory, dfs).also { it.forModel(model) }
     }
 }
 
@@ -225,7 +284,9 @@ class HeadlessRun(val machine: BbcMachine, val breakpoint: Int?)
  * execute one of them; the frame count is then the most it runs.
  */
 fun runHeadless(roms: Roms, options: Options): HeadlessRun {
-    val machine = roms.newMachine()
+    val cmos = options.cmosFile?.takeIf { options.cmosGiven && it.isFile }?.readBytes()
+    val machine = roms.newMachine(options.model, cmos)
+    machine.rtc?.time = Emulator::hostTime
     val cassette = (options.run ?: options.tape)?.let { Cassette.open(it) }
     cassette?.let { machine.serialUla.tape = it.tape }
     for ((drive, disc) in options.discs.withIndex()) {
@@ -245,6 +306,12 @@ fun runHeadless(roms: Roms, options: Options): HeadlessRun {
         if (!finished) return HeadlessRun(machine, cpu.programCounter)
         frames++
     }
+    if (options.cmosGiven) machine.rtc?.let { rtc ->
+        options.cmosFile?.let {
+            it.absoluteFile.parentFile?.mkdirs()
+            it.writeBytes(rtc.ram)
+        }
+    }
     return HeadlessRun(machine, null)
 }
 
@@ -254,7 +321,7 @@ fun runHeadless(roms: Roms, options: Options): HeadlessRun {
  * The listing numbers the code from [origin], where it will run once copied.
  */
 fun disassemble(machine: BbcMachine, range: IntRange, origin: Int = range.first): String =
-    Disassembler(machine.bus::peek).listing(range.first, range.last, origin)
+    Disassembler(machine.bus::peek, cmos = machine.cpu.cmos).listing(range.first, range.last, origin)
 
 /** Writes [machine]'s picture to [file] as a PNG, as the window shows it at scale 1. */
 fun saveScreenshot(machine: BbcMachine, file: File) {
@@ -292,14 +359,13 @@ fun main(args: Array<String>) {
         exitProcess(2)
     }
     val roms = try {
-        Roms.load(options.romDirectory, options.dfs)
+        Roms.load(options.romDirectory, options.dfs, options.model)
     } catch (e: IOException) {
         val message = if (options.romDirectory == null) {
-            "${e.message}\n\nThis build is incomplete. Pass --roms DIR with the BBC Micro os.rom (MOS 1.20), " +
-                "basic.rom (BASIC II) and, for discs, dnfs.rom (DNFS 1.20)."
+            "${e.message}\n\nThis build is incomplete. Pass --roms DIR with the ROMs for the ${options.model.title}."
         } else {
-            "${e.message}\n\nPut the BBC Micro os.rom (MOS 1.20) and basic.rom (BASIC II) in that directory, " +
-                "and dnfs.rom (DNFS 1.20) for discs, or leave out --roms to use the built-in ones."
+            "${e.message}\n\nPut the ROMs for the ${options.model.title} in that directory (see --help), " +
+                "or leave out --roms to use the built-in ones."
         }
         System.err.println(message)
         if (options.screenshot == null && options.disassemble == null && !GraphicsEnvironment.isHeadless()) {
@@ -307,7 +373,11 @@ fun main(args: Array<String>) {
         }
         exitProcess(1)
     }
-    if (roms.dfs == null && options.discs.any { it != null }) {
+    if (options.model == BbcModel.A && options.discs.any { it != null }) {
+        System.err.println("--disc needs a disc interface, which the Model A doesn't have.")
+        exitProcess(2)
+    }
+    if (options.model == BbcModel.B && !roms.hasDfs && options.discs.any { it != null }) {
         val where = options.romDirectory?.let { "put dnfs.rom in ${it.path}" } ?: "this build has no dnfs.rom"
         System.err.println("--disc needs the disc interface: $where, and don't pass --no-dfs.")
         exitProcess(2)

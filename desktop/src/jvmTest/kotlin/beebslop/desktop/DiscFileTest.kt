@@ -68,7 +68,7 @@ class DiscFileTest {
         val before = file.readBytes()
         val stopped = CountDownLatch(1)
         val emulator = Emulator(
-            createMachine = { BbcMachine(os.readBytes(), basic.readBytes(), dfs.readBytes()) },
+            newMachine = { BbcMachine(os.readBytes(), basic.readBytes(), dfs.readBytes()) },
             soundEnabled = false,
             listener = object : Emulator.Listener {
                 override fun frameReady(frameCount: Long) {}

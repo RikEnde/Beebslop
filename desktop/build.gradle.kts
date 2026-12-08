@@ -30,7 +30,7 @@ tasks.withType<Test>().configureEach {
 // still overrides them). Only the ones the emulator uses: roms/ may hold others.
 val romResources = tasks.register<Sync>("romResources") {
     from(rootProject.file("roms")) {
-        include("os.rom", "basic.rom", "dnfs.rom")
+        include("os.rom", "basic.rom", "dnfs.rom", "bplus/*.rom", "master/*.rom")
         into("beebslop/roms")
     }
     into(layout.buildDirectory.dir("generated/romResources"))

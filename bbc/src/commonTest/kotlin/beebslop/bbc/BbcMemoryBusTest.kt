@@ -6,6 +6,8 @@ package beebslop.bbc
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class BbcMemoryBusTest {
     /** A recognisable synthetic MOS: each byte holds the high byte of its address. */
@@ -165,6 +167,86 @@ class BbcMemoryBusTest {
             bus.read(address)
             assertEquals(8, bus.clock.ticks, "&${hex(address)} from an odd tick")
         }
+    }
+
+    private fun modelBus(model: BbcModel) =
+        BbcMemoryBus(ByteArray(0x8000), os(), PagedRoms(model.fullRomDecoding), BbcClock(), model)
+
+    @Test
+    fun theModelARepeatsIts16KAt4000() {
+        val bus = modelBus(BbcModel.A)
+        bus.write(0x4123, 0x77)
+        assertEquals(0x77, bus.read(0x0123))
+    }
+
+    @Test
+    fun bPlusShadowRamIsForTheVduDriverOnly() {
+        val bus = modelBus(BbcModel.B_PLUS_64)
+        bus.write(0xFE34, 0x80)
+        assertTrue(bus.displayShadow)
+        bus.instructionStart(0x2000)
+        bus.write(0x3000, 0x11)
+        bus.instructionStart(0xC123)
+        bus.write(0x3000, 0x22)
+        assertEquals(0x22, bus.read(0x3000), "VDU code sees shadow RAM")
+        bus.instructionStart(0x2000)
+        assertEquals(0x11, bus.read(0x3000), "user code sees main RAM")
+        // With the paged RAM in, code at &A000-&AFFF counts as VDU code too.
+        bus.write(0xFE30, 0x80)
+        bus.instructionStart(0xA010)
+        assertEquals(0x22, bus.read(0x3000))
+        bus.write(0x8000, 0x33)
+        assertEquals(0x33, bus.read(0x8000), "12K of paged RAM at &8000")
+        assertEquals(0xFF, bus.read(0xB000), "the ROM above it, an empty socket")
+    }
+
+    @Test
+    fun masterAcccon() {
+        val bus = modelBus(BbcModel.MASTER_128)
+        bus.instructionStart(0x2000)
+        bus.write(0x3000, 0x11)
+        // X: all code sees shadow RAM.
+        bus.write(0xFE34, 0x04)
+        bus.write(0x3000, 0x22)
+        assertEquals(0x22, bus.read(0x3000))
+        // E: only the VDU driver does, unless HAZEL (Y) is in.
+        bus.write(0xFE34, 0x02)
+        assertEquals(0x11, bus.read(0x3000))
+        bus.instructionStart(0xC800)
+        assertEquals(0x22, bus.read(0x3000))
+        bus.write(0xFE34, 0x0A)
+        assertEquals(0x11, bus.read(0x3000))
+        // Y pages HAZEL over the MOS at &C000-&DFFF.
+        bus.write(0xC000, 0x44)
+        assertEquals(0x44, bus.read(0xC000))
+        assertEquals(0xE0, bus.read(0xE000))
+        bus.write(0xFE34, 0x00)
+        assertEquals(0xC0, bus.read(0xC000))
+        // ROMSEL bit 7 pages in 4K of ANDY; both registers read back.
+        bus.write(0xFE30, 0x84)
+        bus.write(0x8FFF, 0x55)
+        assertEquals(0x55, bus.read(0x8FFF))
+        assertEquals(0x84, bus.read(0xFE30))
+        // D shows shadow RAM; TST puts the MOS at &FC00-&FEFF; IRR asserts IRQ.
+        bus.write(0xFE34, 0xC1)
+        assertTrue(bus.displayShadow)
+        assertTrue(bus.interruptRequested)
+        assertEquals(0xFE, bus.read(0xFE00))
+        bus.write(0xFE34, 0x00)
+        assertFalse(bus.interruptRequested)
+    }
+
+    @Test
+    fun sidewaysRamTakesWritesAndRomDoesNot() {
+        val roms = PagedRoms(fullDecoding = true)
+        roms.installRam(4)
+        roms.install(9, rom(0x99))
+        roms.select(4)
+        roms.write(0x8000, 0x12)
+        assertEquals(0x12, roms.read(0x8000))
+        roms.select(9)
+        roms.write(0x8000, 0x12)
+        assertEquals(0x99, roms.read(0x8000))
     }
 
     @Test

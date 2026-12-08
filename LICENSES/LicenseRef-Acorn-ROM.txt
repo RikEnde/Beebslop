@@ -1,8 +1,11 @@
 BBC Microcomputer ROM images (roms/os.rom: MOS 1.20; roms/basic.rom: BBC BASIC II;
-roms/dnfs.rom: DNFS, with DFS 1.20 and NFS 3.60), cassette images (tapes/*.uef)
+roms/dnfs.rom: DNFS, with DFS 1.20 and NFS 3.60;
+roms/bplus/os.rom: MOS 2.00; roms/bplus/dfs.rom: Acorn 1770 DFS 2.26;
+roms/master/*.rom: MOS 3.20, DFS 2.24, ADFS 1.50, BASIC IV, Edit, View,
+ViewSheet and Terminal), cassette images (tapes/*.uef)
 and the Welcome disc image (discs/welcome.ssd)
 
-ROM images: Copyright (C) 1981-1982 Acorn Computers Ltd. All rights reserved.
+ROM images: Copyright (C) 1981-1986 Acorn Computers Ltd. All rights reserved.
 Cassette and disc images: Copyright (C) Acorn Computers Ltd. All rights reserved.
 
 These files are not covered by Beebslop's BSD 3-Clause License, and no licence
