@@ -226,6 +226,59 @@ internal object InstructionSet {
     }
 
     /**
+     * The 65C12, the Master 128's CPU: a CMOS 6502 like the 65SC02. It has the
+     * documented NMOS opcodes and these, from the Rockwell and WDC data sheets
+     * (the 65C12 lacks the Rockwell bit instructions and WDC's WAI and STP):
+     *
+     * - BRA; PHX, PHY, PLX, PLY; STZ; TRB, TSB; INC A and DEC A;
+     * - BIT immediate, zero page X and absolute X;
+     * - zero page indirect, `($70)`, for ORA, AND, EOR, ADC, STA, LDA, CMP, SBC;
+     * - `JMP ($1234,X)`.
+     *
+     * Every other opcode is a NOP: `x2` take an operand byte, `x3`, `x7`, `xB`
+     * and `xF` are one byte and one cycle, `44`, `54`, `D4` and `F4` read zero
+     * page, `DC` and `FC` read absolute, and `5C` takes eight cycles.
+     */
+    val cmos: Array<Instruction?> = arrayOfNulls<Instruction>(256).apply {
+        for (opcode in 0..255) {
+            val nmos = instructions[opcode]!!
+            if (nmos.documented) this[opcode] = nmos
+        }
+        fun set(opcode: Int, operation: Operation, mode: AddressingMode, documented: Boolean = true) {
+            check(this[opcode] == null) { "Opcode $opcode is already defined" }
+            this[opcode] = Instruction(operation, mode, documented)
+        }
+        set(0x80, BRA, RELATIVE)
+        set(0xDA, PHX, IMPLIED)
+        set(0x5A, PHY, IMPLIED)
+        set(0xFA, PLX, IMPLIED)
+        set(0x7A, PLY, IMPLIED)
+        set(0x64, STZ, ZERO_PAGE)
+        set(0x74, STZ, ZERO_PAGE_X)
+        set(0x9C, STZ, ABSOLUTE)
+        set(0x9E, STZ, ABSOLUTE_X)
+        set(0x04, TSB, ZERO_PAGE)
+        set(0x0C, TSB, ABSOLUTE)
+        set(0x14, TRB, ZERO_PAGE)
+        set(0x1C, TRB, ABSOLUTE)
+        set(0x1A, INC, ACCUMULATOR)
+        set(0x3A, DEC, ACCUMULATOR)
+        set(0x89, BIT, IMMEDIATE)
+        set(0x34, BIT, ZERO_PAGE_X)
+        set(0x3C, BIT, ABSOLUTE_X)
+        set(0x7C, JMP, ABSOLUTE_INDEXED_INDIRECT)
+        for ((opcode, operation) in listOf(0x12 to ORA, 0x32 to AND, 0x52 to EOR, 0x72 to ADC, 0x92 to STA, 0xB2 to LDA, 0xD2 to CMP, 0xF2 to SBC)) {
+            set(opcode, operation, ZERO_PAGE_INDIRECT)
+        }
+        for (opcode in intArrayOf(0x02, 0x22, 0x42, 0x62, 0x82, 0xC2, 0xE2)) set(opcode, NOP, IMMEDIATE, documented = false)
+        set(0x44, NOP, ZERO_PAGE, documented = false)
+        for (opcode in intArrayOf(0x54, 0xD4, 0xF4)) set(opcode, NOP, ZERO_PAGE_X, documented = false)
+        for (opcode in intArrayOf(0xDC, 0xFC)) set(opcode, NOP, ABSOLUTE, documented = false)
+        set(0x5C, NOP8, ABSOLUTE, documented = false)
+        for (opcode in 0..255) if (this[opcode] == null) set(opcode, NOP1, IMPLIED, documented = false)
+    }
+
+    /**
      * Undocumented opcodes. Most are a group-01 operation and a group-10
      * operation decoded at the same time (bits 11 select both), which is why
      * SLO is "ASL + ORA", LAX is "LDA + LDX", and so on. Names follow

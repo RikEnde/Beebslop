@@ -10,6 +10,12 @@ enum class AddressingMode {
     ZERO_PAGE, ZERO_PAGE_X, ZERO_PAGE_Y,
     ABSOLUTE, ABSOLUTE_X, ABSOLUTE_Y,
     INDIRECT, INDEXED_INDIRECT, INDIRECT_INDEXED, RELATIVE,
+
+    /** 65C02 and 65C12 only: `LDA ($70)`. */
+    ZERO_PAGE_INDIRECT,
+
+    /** 65C02 and 65C12 only: `JMP ($1234,X)`. */
+    ABSOLUTE_INDEXED_INDIRECT,
 }
 
 internal enum class Operation {
@@ -46,7 +52,20 @@ internal enum class Operation {
     TAS, // S = A AND X, then store S AND (high byte + 1)
 
     JAM, // halt until reset
+
+    // 65C12 (CMOS) additions; see [InstructionSet.cmos].
+    BRA, // branch always
+    PHX, PHY, PLX, PLY,
+    STZ, // store zero
+    TRB, // test and reset bits: Z = A AND memory, memory = memory AND NOT A
+    TSB, // test and set bits: Z = A AND memory, memory = memory OR A
+    NOP1, // an unused opcode: one byte, one cycle
+    NOP8, // opcode $5C: three bytes, eight cycles
 }
+
+/** The name an assembler writes: the unused 65C12 opcodes are all NOPs. */
+internal val Operation.mnemonic: String
+    get() = if (this == Operation.NOP1 || this == Operation.NOP8) "NOP" else name
 
 internal data class Instruction(
     val operation: Operation,
@@ -56,6 +75,6 @@ internal data class Instruction(
 
 /** Thrown only by a CPU in strict mode, which rejects undocumented opcodes. */
 class UndocumentedOpcodeException(val opcode: Int, val address: Int) : IllegalStateException(
-    "Undocumented NMOS 6502 opcode 0x${opcode.toString(16).padStart(2, '0')} " +
+    "Undocumented opcode 0x${opcode.toString(16).padStart(2, '0')} " +
         "at 0x${address.toString(16).padStart(4, '0')}",
 )

@@ -61,8 +61,12 @@ the ROM credits Sophie Wilson under her former name.
   here.
 - **[b2](https://github.com/tom-seddon/b2)**, by Tom Seddon: the source of our
   MOS and BASIC images, and blank discs that confirmed ours. Its table of cycle-stretched addresses confirmed BeebWiki's, and
-  its 6845 helped us understand interlace sync and video mode. b2 is GPL-3.0,
-  and none of its code is used here.
+  its 6845 helped us understand interlace sync and video mode. It is also the
+  source of the B+ and Master ROM images, and its notes on their paging, ACCCON
+  and 1770 latch helped us model them. b2 is GPL-3.0, and none of its code is
+  used here.
+- **Klaus Dormann** and **Bruce Clark**: the 65C02 extended opcodes and decimal
+  mode tests that check the Master's 65C12.
 
 ## Tapes and discs
 

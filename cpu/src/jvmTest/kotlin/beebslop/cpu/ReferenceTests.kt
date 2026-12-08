@@ -82,6 +82,46 @@ class ReferenceTests {
         fail("Functional test did not reach its success trap: ${cpu.state()}")
     }
 
+    @Test fun klausDormann65C02TestReachesSuccessTrapOnThe65C12() {
+        val memory = checkNotNull(javaClass.getResourceAsStream("/reference/65c02_extended_opcodes_test.bin"))
+            .use { it.readBytes() }
+        assertEquals(65536, memory.size)
+        val cpu = Cpu6502(object : MemoryBus {
+            override fun read(address: Int): Int = memory[address].toInt() and 0xFF
+            override fun write(address: Int, value: Int) { memory[address] = value.toByte() }
+        }, cmos = true)
+        cpu.loadState(CpuState(programCounter = 0x0400))
+        repeat(40_000_000) { instruction ->
+            val before = cpu.programCounter
+            cpu.step()
+            if (cpu.programCounter == before) {
+                assertEquals(0x23F0, before, "65C02 test trapped after $instruction instructions: ${cpu.state()}")
+                return
+            }
+        }
+        fail("65C02 test did not reach its success trap: ${cpu.state()}")
+    }
+
+    @Test fun decimalModeMatchesThe65C02() {
+        val program = checkNotNull(javaClass.getResourceAsStream("/reference/65c02_decimal_test.bin"))
+            .use { it.readBytes() }
+        val memory = ByteArray(65536)
+        program.copyInto(memory, 0x0200)
+        val cpu = Cpu6502(object : MemoryBus {
+            override fun read(address: Int): Int = memory[address].toInt() and 0xFF
+            override fun write(address: Int, value: Int) { memory[address] = value.toByte() }
+        }, cmos = true)
+        cpu.loadState(CpuState(programCounter = 0x0200, stackPointer = 0xFF))
+        repeat(100_000_000) {
+            if (cpu.programCounter == 0x024E) {
+                assertEquals(0, memory[0x0B].toInt(), "Decimal test failed: N1 ${memory[0]}, N2 ${memory[1]}")
+                return
+            }
+            cpu.step()
+        }
+        fail("Decimal test did not finish: ${cpu.state()}")
+    }
+
     private fun JsonObject.cpuState(): CpuState = CpuState(
         accumulator = getValue("a").jsonPrimitive.int,
         x = getValue("x").jsonPrimitive.int,

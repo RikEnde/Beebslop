@@ -128,6 +128,7 @@ class DebugSession(
             breakpoints = debugger.breakpoints,
             paused = paused,
             stopReason = if (paused) stopReason ?: "Paused" else null,
+            cmos = cpu.cmos,
         ))
     }
 }

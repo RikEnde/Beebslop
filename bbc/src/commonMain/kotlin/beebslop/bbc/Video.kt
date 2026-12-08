@@ -27,10 +27,14 @@ package beebslop.bbc
  * - The hardware cursor inverts the colours of [VideoUla.cursorWidth]
  *   characters, starting where the 6845's cursor signal arrives.
  *
+ * The screen is read from [memory]: main RAM, or on the B+ and Master the
+ * shadow RAM when it is displayed. [addressMask] is `&3FFF` on the Model A,
+ * whose 16 KiB repeats at `&4000`.
+ *
  * This follows MAME's `bbc_v.cpp`.
  */
 class Video(
-    private val ram: ByteArray,
+    ram: ByteArray,
     private val latch: AddressableLatch,
     private val ula: VideoUla,
     private val crtc: Crtc6845,
@@ -38,6 +42,12 @@ class Video(
     private val onVerticalSync: (Boolean) -> Unit,
 ) : CrtcOutput {
     val teletext = Saa5050()
+
+    /** The RAM the display reads. */
+    var memory: ByteArray = ram
+
+    /** Applied to each screen address. */
+    var addressMask: Int = 0x7FFF
 
     /** The picture, updated as it is drawn. */
     val pixels = IntArray(WIDTH * HEIGHT)
@@ -77,7 +87,7 @@ class Video(
             // The SAA5050 takes the byte latched one character ago, with display
             // enable already delayed by the 6845's skew to match.
             val code = teletextLatch
-            teletextLatch = if (ma and 0x2000 != 0) ram[ScreenAddress.of(ma, ra, latch.screenWrap) and 0x7FFF].toInt() else 0
+            teletextLatch = if (ma and 0x2000 != 0) memory[ScreenAddress.of(ma, ra, latch.screenWrap) and addressMask].toInt() else 0
             if (displayEnabled) {
                 if (!displayWasEnabled) teletext.lineStart()
                 teletext.field = ra and 1
@@ -112,7 +122,7 @@ class Video(
             }
             !displayEnabled -> fill(x, y, rows, width) { COLOURS[0] }
             else -> {
-                var data = ram[ScreenAddress.of(ma, ra, latch.screenWrap) and 0x7FFF].toInt() and 0xFF
+                var data = memory[ScreenAddress.of(ma, ra, latch.screenWrap) and addressMask].toInt() and 0xFF
                 val pixelWidth = 16 / ula.pixelRate
                 val count = width / pixelWidth
                 for (p in 0 until count) {

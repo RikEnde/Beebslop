@@ -29,13 +29,21 @@ import java.util.concurrent.ConcurrentLinkedQueue
  * still sees the real timing and can't tell.
  *
  * A disc inserted from a file is saved back to it when the drive's head
- * unloads after writing, when it is ejected, and when the emulator stops.
+ * unloads after writing, when it is ejected, and when the emulator stops. The
+ * Master's CMOS RAM is saved to [cmosFile], if there is one, a couple of
+ * seconds after the MOS changes it and when the emulator stops; a missing
+ * file starts with the factory settings.
  */
 class Emulator(
-    private val createMachine: () -> BbcMachine,
+    private var newMachine: (cmos: ByteArray?) -> BbcMachine,
     private val soundEnabled: Boolean,
     private val listener: Listener,
+    private val cmosFile: File? = null,
 ) {
+    /** Make a machine with the saved CMOS RAM, and the host's clock. */
+    private fun createMachine(cmos: ByteArray?): BbcMachine =
+        newMachine(cmos).also { it.rtc?.time = ::hostTime }
+
     interface Listener {
         /** Called on the emulation thread after each completed field. */
         fun frameReady(frameCount: Long)
@@ -70,7 +78,9 @@ class Emulator(
     private val published = IntArray(Video.WIDTH * Video.HEIGHT)
     private val typist = Typist()
     private val natural = NaturalKeyboard()
-    private var machine = createMachine()
+    private var machine = createMachine(loadCmos())
+    private var cmosSaved = machine.rtc?.changes ?: 0L
+    private var cmosDirtySince = -1L
     private var thread: Thread? = null
     private var leds: Pair<Boolean, Boolean>? = null
     private var motorRunning = false
@@ -114,6 +124,7 @@ class Emulator(
         thread?.join(1000)
         thread = null
         for (drive in slots.indices) saveDisc(drive)
+        saveCmos()
     }
 
     /** Run [command] on the emulation thread before the next field. */
@@ -174,7 +185,7 @@ class Emulator(
     /** The cassette as a UEF image, delivered to [receive] on the emulation thread. */
     fun exportTape(receive: (ByteArray?) -> Unit) = post { receive(tape?.toUef()) }
 
-    /** Whether the machine has a disc interface (a DFS ROM was found). */
+    /** Whether the machine has a disc interface. */
     val hasDiscs: Boolean get() = machine.fdc != null
 
     /** Put [disc] in drive 0 or 1; if [file] is given, changes are saved to it. */
@@ -212,16 +223,51 @@ class Emulator(
         }
     }
 
-    /** Switch off and on: fresh RAM and chips, and a cold start. Cassette and discs stay in. */
-    fun powerCycle() = post {
-        typist.cancel(it)
+    /** Switch off and on: fresh RAM and chips, and a cold start. Cassette, discs and CMOS RAM stay. */
+    fun powerCycle() = post { restart(it) }
+
+    /**
+     * Switch off, and on again as the machine [newMachine] makes, such as
+     * another model. The cassette, discs and CMOS RAM stay.
+     */
+    fun changeMachine(newMachine: (cmos: ByteArray?) -> BbcMachine) = post {
+        this.newMachine = newMachine
+        restart(it)
+    }
+
+    private fun restart(old: BbcMachine) {
+        typist.cancel(old)
         natural.reset()
         unfinished = null
-        machine = createMachine().also { fresh ->
+        saveCmos()
+        val cmos = old.rtc?.ram?.copyOf() ?: loadCmos()
+        machine = createMachine(cmos).also { fresh ->
             fresh.serialUla.tape = tape
             for (drive in slots.indices) fresh.fdc?.drives?.get(drive)?.disc = slots[drive]?.disc
         }
+        cmosSaved = machine.rtc?.changes ?: 0L
+        cmosDirtySince = -1
         paused = false
+    }
+
+    private fun loadCmos(): ByteArray? = try {
+        cmosFile?.takeIf { it.isFile }?.readBytes()
+    } catch (e: IOException) {
+        null
+    }
+
+    /** Writes the Master's CMOS RAM to [cmosFile] if it changed. */
+    private fun saveCmos() {
+        val rtc = machine.rtc ?: return
+        val file = cmosFile ?: return
+        if (rtc.changes == cmosSaved) return
+        cmosSaved = rtc.changes
+        try {
+            file.absoluteFile.parentFile?.mkdirs()
+            file.writeBytes(rtc.ram)
+        } catch (e: IOException) {
+            System.err.println("Couldn't save the CMOS RAM to $file: ${e.message}")
+        }
     }
 
     /** Writes a changed disc back to its file. */
@@ -343,12 +389,21 @@ class Emulator(
             motorRunning = motor
             listener.motorChanged(motor)
         }
-        val discs = machine.fdc?.headLoaded == true
+        val discs = machine.fdc?.motorOn == true
         if (discs != discMotor) {
             discMotor = discs
             listener.discMotorChanged(discs)
             // The head unloads a couple of seconds after the last access: a good time to save.
             if (!discs) for (drive in slots.indices) saveDisc(drive)
+        }
+        // Save the CMOS RAM once the MOS has left it alone for two seconds.
+        val rtc = machine.rtc
+        if (rtc != null && rtc.changes != cmosSaved) {
+            if (cmosDirtySince < 0) cmosDirtySince = frameCount
+            if (frameCount - cmosDirtySince > 100) {
+                saveCmos()
+                cmosDirtySince = -1
+            }
         }
         val lit = machine.latch.capsLockLed to machine.latch.shiftLockLed
         if (lit != leds) {
@@ -372,6 +427,18 @@ class Emulator(
         private const val NANOS_PER_TICK = 1_000_000_000L / BbcClock.TICKS_PER_SECOND
         const val MIN_FRAME_TICKS = 35_000L // 17.5 ms
         const val MAX_FRAME_TICKS = 80_000L // 40 ms
+
+        /**
+         * The host's local time for the Master's clock: seconds, minutes,
+         * hours, day of the week (Sunday 1), date, month, year.
+         */
+        fun hostTime(): IntArray {
+            val now = java.time.LocalDateTime.now()
+            return intArrayOf(
+                now.second, now.minute, now.hour, now.dayOfWeek.value % 7 + 1,
+                now.dayOfMonth, now.monthValue, now.year % 100,
+            )
+        }
 
         /** Runs one frame; returns the elapsed machine ticks. */
         fun runFrame(machine: BbcMachine): Long {

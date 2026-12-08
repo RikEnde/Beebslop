@@ -24,8 +24,7 @@ tasks.withType<Test>().configureEach {
     systemProperty("beebslop.romDirectory", rootProject.file("roms").absolutePath)
     systemProperty("beebslop.tapeDirectory", rootProject.file("tapes").absolutePath)
     systemProperty("beebslop.discDirectory", rootProject.file("discs").absolutePath)
-    inputs.files(rootProject.file("roms/os.rom"), rootProject.file("roms/basic.rom"), rootProject.file("roms/dnfs.rom"))
-        .withPropertyName("bbcRoms")
+    inputs.dir(rootProject.file("roms")).withPropertyName("bbcRoms")
     inputs.dir(rootProject.file("tapes")).withPropertyName("tapes")
     inputs.dir(rootProject.file("discs")).withPropertyName("discs")
     testLogging { events("passed", "skipped", "failed") }

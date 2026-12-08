@@ -29,7 +29,7 @@ object Opcodes {
     fun operandLength(mode: AddressingMode): Int = when (mode) {
         AddressingMode.IMPLIED, AddressingMode.ACCUMULATOR -> 0
         AddressingMode.ABSOLUTE, AddressingMode.ABSOLUTE_X, AddressingMode.ABSOLUTE_Y,
-        AddressingMode.INDIRECT -> 2
+        AddressingMode.INDIRECT, AddressingMode.ABSOLUTE_INDEXED_INDIRECT -> 2
         else -> 1
     }
 }

@@ -397,7 +397,7 @@ class DebuggerWindow(
         bind(KeyEvent.VK_F9, 0, "toggle") { code.selectedValue?.let { target.toggleBreakpoint(it.address) } }
     }
 
-    private fun disassembler(s: DebugSnapshot) = Disassembler(s::peek, labels)
+    private fun disassembler(s: DebugSnapshot) = Disassembler(s::peek, labels, cmos = s.cmos)
 
     private inner class CodeRenderer : DefaultListCellRenderer() {
         override fun getListCellRendererComponent(

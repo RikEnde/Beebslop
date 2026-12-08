@@ -29,19 +29,14 @@ package beebslop.bbc
  * - Read Drive Status puts TRK0 in bit 1 and WR PROT in bit 3, from memory of
  *   the datasheet; MAME differs, and DFS reads only the ready bit.
  */
-class Fdc8271 : IoDevice {
-    /** A drive: the disc in it and where its head is. */
-    class Drive {
-        var disc: Disc? = null
-        var headTrack: Int = 0
-            internal set
-    }
-
-    val drives = arrayOf(Drive(), Drive())
+class Fdc8271 : DiscController {
+    override val drives = arrayOf(DiscDrive(), DiscDrive())
 
     /** The head-load output, which runs the drive motors on the Acorn board. */
     var headLoaded: Boolean = false
         private set
+
+    override val motorOn: Boolean get() = headLoaded
 
     /** Side select, output port bit 5. */
     val side: Int get() = if (outputPort and 0x20 != 0) 1 else 0
@@ -51,7 +46,7 @@ class Fdc8271 : IoDevice {
         private set
 
     /** INT: a result is waiting, or in non-DMA mode a data byte is. Drives NMI. */
-    val interrupt: Boolean get() = irq || (nonDma && drq)
+    override val interrupt: Boolean get() = irq || (nonDma && drq)
 
     private var phase = PHASE_IDLE
     private val command = IntArray(6)
@@ -95,10 +90,10 @@ class Fdc8271 : IoDevice {
     private var formatCursor = 0
     private val formatId = IntArray(4)
 
-    private val drive: Drive get() = drives[selectedDrive]
+    private val drive: DiscDrive get() = drives[selectedDrive]
 
     /** One 2 MHz tick. */
-    fun tick() {
+    override fun tick() {
         if (++revolution == TICKS_PER_REVOLUTION) {
             revolution = 0
             index()
@@ -147,7 +142,7 @@ class Fdc8271 : IoDevice {
     }
 
     /** The reset register: abandons any command; drive positions are kept. */
-    fun reset() {
+    override fun reset() {
         phase = PHASE_IDLE
         operation = OP_NONE
         stage = STAGE_NONE

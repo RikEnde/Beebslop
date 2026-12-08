@@ -46,7 +46,7 @@ class TapeTest {
         val motorOn = CountDownLatch(1)
         val motorOff = CountDownLatch(1)
         val emulator = Emulator(
-            createMachine = { BbcMachine(os.readBytes(), basic.readBytes()) },
+            newMachine = { BbcMachine(os.readBytes(), basic.readBytes()) },
             soundEnabled = false,
             listener = object : Emulator.Listener {
                 override fun frameReady(frameCount: Long) {}

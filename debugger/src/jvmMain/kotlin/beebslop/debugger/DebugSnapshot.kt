@@ -26,6 +26,8 @@ class DebugSnapshot(
     val paused: Boolean,
     /** Why the machine is stopped, or null while it runs. */
     val stopReason: String?,
+    /** The CPU is a 65C12, whose code disassembles differently. */
+    val cmos: Boolean = false,
 ) {
     fun peek(address: Int): Int = memory[address and 0xFFFF]
 }
