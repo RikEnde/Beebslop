@@ -317,6 +317,7 @@ class Emulator(
             }
             debug.tick(machine.cpu, isPaused, frameCount)
             if (isPaused) {
+                audio?.rest()
                 Thread.sleep(10)
                 paceStart = System.nanoTime()
                 paceTicks = 0
@@ -331,6 +332,7 @@ class Emulator(
             }
             if (fastTape && tapeMoving()) {
                 soundMachine?.sound?.drainSamples(samples)
+                audio?.rest()
                 paceStart = System.nanoTime()
                 paceTicks = 0
                 continue
@@ -378,6 +380,9 @@ class Emulator(
         if (!finished) {
             unfinished = frame
             paused = true
+            // The frame isn't finished: show what the program has drawn so far.
+            synchronized(frameLock) { machine.video.drawScreenInto(published) }
+            listener.frameReady(frameCount)
             listener.debuggerStopped()
             return elapsed
         }

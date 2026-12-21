@@ -27,3 +27,4 @@ programs/*
 !programs/README.md
 !programs/hello.bas
 !programs/greeting.asm
+/.run/

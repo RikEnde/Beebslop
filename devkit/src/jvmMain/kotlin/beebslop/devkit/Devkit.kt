@@ -9,8 +9,10 @@ import kotlin.system.exitProcess
 /** A source file that can't be built. The message names the file and line: `hello.asm:12: No such label: loop`. */
 class BuildError(message: String) : Exception(message)
 
-/** A built source: the file to put on tape, and the labels, for machine code. */
-class Program(val file: CassetteFile, val symbols: Map<String, Int> = emptyMap())
+/** A built source: the file to put on tape, and for machine code its [assembly], with the labels and source lines. */
+class Program(val file: CassetteFile, val assembly: Assembly? = null) {
+    val symbols: Map<String, Int> get() = assembly?.symbols ?: emptyMap()
+}
 
 /** Builds source files from disk: `.bas` for BBC BASIC, `.asm` for the assembler. */
 object Devkit {
@@ -39,7 +41,7 @@ object Devkit {
                     val assembly = Assembler.assemble(text)
                     val start = if (exec == null) assembly.start else assembly.symbols[exec] ?: hexAddress(exec)
                         ?: throw BuildError("--exec $exec: no such label or address in ${source.name}")
-                    Program(CassetteFile.machineCode(name, assembly, start), assembly.symbols)
+                    Program(CassetteFile.machineCode(name, assembly, start), assembly)
                 }
                 else -> throw BuildError("${source.name}: sources end in .bas (BASIC) or .asm (assembler)")
             }

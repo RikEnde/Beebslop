@@ -15,6 +15,24 @@ import kotlin.test.assertTrue
 class AssemblerTest {
     private fun bytes(source: String): List<Int> = Assembler.assemble(source).code.map { it.toInt() and 0xFF }
 
+    @Test
+    fun instructionsKnowTheirSourceLines() {
+        val assembly = Assembler.assemble("""
+            \ comment
+            chr = 65
+            P% = &2000
+            .start LDA #chr : JSR out
+            .text EQUS "HI"
+            .out
+              RTS
+        """.trimIndent())
+        assertEquals(
+            listOf(AssembledLine(0x2000, 2, 4), AssembledLine(0x2002, 3, 4), AssembledLine(0x2007, 1, 7)),
+            assembly.lines,
+        )
+        assertEquals(setOf("start", "text", "out"), assembly.labels)
+    }
+
     private fun error(source: String): SourceError = assertFailsWith<SourceError> { Assembler.assemble(source) }
 
     @Test

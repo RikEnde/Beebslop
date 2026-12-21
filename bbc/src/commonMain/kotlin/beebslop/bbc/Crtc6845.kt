@@ -60,6 +60,7 @@ class Crtc6845 : IoDevice {
     private var verticalDisplay = true
     private var cursorBlinkCount = 0
     private var cursorBlinkOn = true
+    private var blinkHeld = false
 
     /** Display enable and cursor of recent characters, newest in bit 0, for skew. */
     private var displayHistory = 0
@@ -168,6 +169,7 @@ class Crtc6845 : IoDevice {
     }
 
     private fun updateCursorBlink() {
+        if (blinkHeld) return
         val before = cursorBlinkCount
         cursorBlinkCount = (cursorBlinkCount + 1) and 0xFF
         cursorBlinkOn = when (registers[10] and 0x60) {
@@ -176,6 +178,16 @@ class Crtc6845 : IoDevice {
             0x40 -> if ((before xor cursorBlinkCount) and 0x10 != 0) !cursorBlinkOn else cursorBlinkOn
             else -> if ((before xor cursorBlinkCount) and 0x20 != 0) !cursorBlinkOn else cursorBlinkOn
         }
+    }
+
+    /** A 6845 with these registers, at the start of a frame, whose cursor stays as it is now: see [Video.drawScreenInto]. */
+    internal fun atFrameStart(): Crtc6845 {
+        val copy = Crtc6845()
+        registers.copyInto(copy.registers)
+        copy.cursorBlinkOn = cursorBlinkOn
+        copy.blinkHeld = true
+        copy.startFrame()
+        return copy
     }
 
     private fun rowStartRaster() = if (interlaceVideo) field else 0

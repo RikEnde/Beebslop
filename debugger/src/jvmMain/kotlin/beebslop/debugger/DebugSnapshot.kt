@@ -7,6 +7,9 @@ package beebslop.debugger
 import beebslop.cpu.CpuState
 import beebslop.cpu.StepKind
 
+/** What stopped the machine. */
+enum class DebugStop { BREAKPOINT, STEP, RUN_TO, PAUSE, ERROR }
+
 /**
  * The machine as the debugger window shows it, copied on the emulation thread
  * so the window can read it at leisure without touching the live machine.
@@ -28,6 +31,8 @@ class DebugSnapshot(
     val stopReason: String?,
     /** The CPU is a 65C12, whose code disassembles differently. */
     val cmos: Boolean = false,
+    /** The kind of stop [stopReason] describes, or null while it runs. */
+    val stop: DebugStop? = null,
 ) {
     fun peek(address: Int): Int = memory[address and 0xFFFF]
 }

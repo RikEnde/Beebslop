@@ -33,6 +33,7 @@ class Saa5050 {
 
     private var lineCounter = 9
     private var frameCount = 0
+    private var flashHeld = false
 
     private var fg = 7
     private var graphics = false
@@ -56,7 +57,13 @@ class Saa5050 {
 
     fun verticalSync() {
         lineCounter = 9
-        frameCount = (frameCount + 1) and 0x3F
+        if (!flashHeld) frameCount = (frameCount + 1) and 0x3F
+    }
+
+    /** Keep flashing characters as [other] shows them now. */
+    internal fun holdFlashOf(other: Saa5050) {
+        frameCount = other.frameCount
+        flashHeld = true
     }
 
     fun lineStart() {

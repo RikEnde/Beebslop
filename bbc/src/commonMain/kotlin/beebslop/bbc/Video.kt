@@ -135,6 +135,31 @@ class Video(
         }
     }
 
+    /**
+     * Draws the screen as it is in memory now into [destination] ([WIDTH] *
+     * [HEIGHT] pixels), for a machine stopped partway through a field. It runs
+     * the present 6845 and video ULA settings for two whole fields on chips of
+     * its own, so changes made partway down each field don't show. Nothing
+     * here changes. If the 6845 gives no vertical sync, what it doesn't reach
+     * stays as last drawn.
+     */
+    fun drawScreenInto(destination: IntArray) {
+        require(destination.size >= pixels.size)
+        val time = BbcClock()
+        val chip = crtc.atFrameStart()
+        val picture = Video(memory, latch, ula, chip, time) {}
+        picture.addressMask = addressMask
+        picture.teletext.holdFlashOf(teletext)
+        pixels.copyInto(picture.pixels)
+        chip.output = picture
+        // The first vertical sync starts the first whole field, and the third ends the second.
+        while (picture.fields < 3 && time.ticks < MAX_DRAWING_TICKS) {
+            time.advance(1)
+            if (time.onOneMhzEdge || ula.fastCharacterClock) chip.tick()
+        }
+        picture.pixels.copyInto(destination)
+    }
+
     private fun invertPixels(x: Int, y: Int, rows: Int, width: Int) {
         for (px in maxOf(x, 0) until minOf(x + width, WIDTH)) {
             for (r in 0 until rows) pixels[(y + r) * WIDTH + px] = pixels[(y + r) * WIDTH + px] xor 0xFFFFFF
@@ -156,6 +181,9 @@ class Video(
         const val HEIGHT = FIELD_LINES * 2
         const val LEFT_US = 10
         const val TOP_LINE = 22
+
+        /** Three fields at 40 ms, longer than any the desktop shows. */
+        private const val MAX_DRAWING_TICKS = 240_000L
 
         /** Physical colours 0-7 as RGB: bit 0 red, bit 1 green, bit 2 blue. */
         val COLOURS = IntArray(8) { c ->

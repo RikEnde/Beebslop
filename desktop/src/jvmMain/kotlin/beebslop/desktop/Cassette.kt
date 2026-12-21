@@ -6,6 +6,7 @@ package beebslop.desktop
 import beebslop.bbc.Tape
 import beebslop.devkit.BuildError
 import beebslop.devkit.Devkit
+import beebslop.devkit.Program
 import java.io.File
 import java.io.IOException
 
@@ -37,7 +38,11 @@ class Cassette(val tape: Tape, val runCommand: String) {
             } catch (e: BuildError) {
                 throw IOException(e.message, e)
             }
-            return Cassette(Tape.parse(Devkit.tape(listOf(program))), "$SELECT_TAPE\n" + program.file.runCommand)
+            return of(program)
         }
+
+        /** [program] on a tape of its own. */
+        fun of(program: Program) =
+            Cassette(Tape.parse(Devkit.tape(listOf(program))), "$SELECT_TAPE\n" + program.file.runCommand)
     }
 }

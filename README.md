@@ -37,6 +37,7 @@ To run without Gradle or Java installed, see [Standalone app](#standalone-app).
 | `--origin ADDR` | Number the listing from hex ADDR, for code that is copied there to run |
 | `--frames N` | 50ths of a second to run before the screenshot or listing (default: 150) |
 | `--break ADDR` | Stop at hex ADDR and open the debugger; repeat for more. Without a window (with `--disassemble`), the run ends there instead and the registers are printed before the listing |
+| `--debug-port N` | Let an editor debug `.asm` sources over the Debug Adapter Protocol on port N of this computer; 0 picks a free one. See [Debugging in IntelliJ and other editors](#debugging-in-intellij-and-other-editors) |
 | `--tape FILE` | Put a UEF cassette image in the recorder; a BASIC (`.bas`) or assembler (`.asm`) source is built onto a tape first |
 | `--run FILE` | Put FILE in the recorder as `--tape` does, load and run its program, with fast loading on |
 | `--disc FILE` | Put an SSD or DSD disc image in drive 0 |
@@ -162,10 +163,60 @@ Step Over waits for a JSR to return to the next instruction. A routine that
 reads data placed after its JSR returns past that data instead, so Step Over
 runs on to the next breakpoint; use Step Into, then Step Out, for those.
 
-Stepping can stop in the middle of a frame; the screen shows the last whole
-frame until the machine finishes the next one. Lines above the PC are found by
+Stepping can stop in the middle of a frame; the screen then shows what is in
+screen memory at that moment, drawn with the present mode and palette, so
+changes made partway down each frame don't show until it runs on. Lines above the PC are found by
 decoding forwards from a little way back, so after data they may be wrong; the
 lines from the PC on are always right.
+
+### Debugging in IntelliJ and other editors
+
+With `--debug-port`, an editor that speaks the
+[Debug Adapter Protocol](https://microsoft.github.io/debug-adapter-protocol/)
+can debug an `.asm` source on the BBC Micro: breakpoints in the source, stepping
+by line, and the registers, labels and constants when it stops.
+
+To set up IntelliJ, once:
+
+1. Install the LSP4IJ plugin (0.31 or later).
+2. In Settings | Build, Execution, Deployment | Debugger | Debug Adapter
+   Protocol, add a debug adapter named `Beebslop`. On its Server tab:
+   - Command: `./run.sh --debug-port 0` (0 picks any free port);
+     add `--model Master` or another model to debug on that
+   - Log pattern before proceeding:
+     `DAP server listening at: ${address}:${port}`
+3. On its Mappings tab, add the file name pattern `*.asm`, with language id
+   `6502`. Without it, IntelliJ doesn't allow breakpoints in the source.
+4. Add a run configuration of the type Debug Adapter Protocol that uses the
+   `Beebslop` adapter. On its Configuration tab:
+   - Working directory: the root of this project
+   - File: the source to debug, such as `programs/greeting.asm`
+   - Debug Mode: Launch
+   - DAP parameters: `{"type": "beebslop", "request": "launch", "program": "${file}"}`
+
+Then click in the gutter of the source to set a breakpoint, and debug that
+configuration. It starts Beebslop, builds the source, and loads and runs it from
+tape. IntelliJ's Console shows Beebslop's own messages; what the program prints
+is on the BBC's screen.
+
+Other editors can start `./run.sh --debug-port 4711`, wait for the
+`DAP server listening` line, connect to that port and send a `launch`
+request with the source as `program`, and `"stopOnEntry": true` to stop at its
+first instruction.
+
+There is no VS Code support yet. VS Code speaks the protocol, but it only
+debugs with debugger types that an installed extension provides, and has no
+built-in way to set up another server by hand, as LSP4IJ has. Beebslop would need
+a small extension that names the debugger, starts or connects to it, and allows
+breakpoints in `.asm` files. It would be kept outside this repository, which
+has no editor-specific files.
+
+A step runs the whole source line. Calls to code without source, such as the OS,
+are stepped over, and interrupts run unseen. The 6502 keeps no record of calls,
+so the call stack is a guess from the return addresses on the stack. Evaluate
+takes a register, a label, a constant or an address such as `&2010`. Breakpoints
+are addresses, so they also stop other code that runs there. BASIC programs can't
+be debugged this way, and registers and memory can't be changed.
 
 ### Keyboard
 
@@ -294,7 +345,7 @@ The emulation core lives in `commonMain` source sets and depends only on the
 common Kotlin standard library. It declares JVM and Kotlin/Native macOS, Linux and
 Windows targets. Loading test fixtures and ROM files lives in `jvmTest`. Only the
 JVM tests have been run so far. The `desktop` front end and the `debugger` window
-are JVM-only, because they use Swing. The `devkit` is a host tool: its tokeniser,
+are JVM-only, because they use Swing, and so is the `dap` server, for its sockets. The `devkit` is a host tool: its tokeniser,
 assembler and tape writer are common Kotlin, but it declares only a JVM target,
 where its command line reads and writes files.
 
@@ -304,7 +355,7 @@ Use a JDK 17 or newer. The Gradle wrapper pins Gradle 9.7.0 and verifies its
 archive checksum; Kotlin is pinned to 2.4.21.
 
 ```sh
-./gradlew :cpu:jvmTest :bbc:jvmTest :debugger:jvmTest :devkit:jvmTest :desktop:jvmTest
+./gradlew :cpu:jvmTest :bbc:jvmTest :debugger:jvmTest :devkit:jvmTest :dap:jvmTest :desktop:jvmTest
 ```
 
 Tests use checked-in fixtures, ROMs and tapes; they download nothing.
@@ -678,6 +729,9 @@ the middle of a frame appear where they happen. The rendering follows MAME's
 - **Cursor.** The 6845's cursor inverts the colours of 1, 2 or 4 characters, as
   the video ULA's control register sets, from where the skewed cursor signal
   arrives.
+- **Stopped partway.** `drawScreenInto` draws the whole screen from memory for the
+  debugger, by running two fields on a copy of the 6845 and the SAA5050. The
+  machine itself doesn't change.
 - **Not yet emulated:** the extra half line of an interlaced field; teletext
   boxing, which the BBC doesn't use.
 
@@ -788,7 +842,9 @@ pixels, and write PNGs to `bbc/build/test-frames/`:
 - MODE 7 graphics colour bars in all seven colours, and double-height text;
 - the MODE 7 cursor on the cell after the prompt, one character wide;
 - MODE 2 bars in its eight colours;
-- MODE 0 text, and MODE 6's 8 lit and 2 blank lines per row.
+- MODE 0 text, and MODE 6's 8 lit and 2 blank lines per row;
+- on the B, B+64 and Master, that the screen drawn from memory for the debugger
+  is the same as the field in every mode, scrolled and in shadow RAM.
 
 `commonTest` also checks the SAA5050: the letter A with character rounding,
 solid and separated mosaics, when colour changes take effect, and held graphics.
@@ -796,7 +852,7 @@ solid and separated mosaics, when colour changes take effect, and held graphics.
 ## Debugger module
 
 `debugger/src/jvmMain/kotlin/beebslop/debugger` is Elkslop's Swing debugger for
-any 6502 machine, unchanged apart from its package. It depends on `cpu` and
+any 6502 machine, the same apart from its package and the 65C12. It depends on `cpu` and
 nothing else.
 
 - `DebugSession.kt`: the machine's half, used only on the emulation thread. It
@@ -812,12 +868,29 @@ nothing else.
 - `DebuggerWindow.kt`: the window. It draws only from snapshots and sends
   requests through its `DebugTarget`. The machine passes in a title, names for
   addresses (`BbcLabels`), and a hook for the frame (Beebslop sets its icon there).
+  An editor's server (`dap`) can watch the same machine at the same time.
 
 The desktop `Emulator` runs frames through `Emulator.runFrame`, which asks the
 session before each step. When it stops partway through a frame, the next run
 finishes that frame instead of starting a new one, so typing and keys aren't
 repeated. Its tests drive a session with a bare `Cpu6502` on RAM and a fake
 command queue; the desktop tests stop a headless run in the OS's IRQ handler.
+
+## DAP module
+
+`dap/src/jvmMain/kotlin/beebslop/dap` is a Debug Adapter Protocol server for any
+machine with a `DebugTarget`, ported from Elkslop. It depends on `debugger` and nothing else.
+
+- `DapServer.kt`: listens on 127.0.0.1, for one editor at a time. It refuses
+  anything but the protocol's own headers, so a web page can't send it requests.
+- `DapSession.kt`: answers the editor's requests and turns snapshots into its
+  events, on a thread of its own.
+- `DapHost.kt`: what the emulator provides: building and running a source, and
+  its line table. Beebslop's is `EditorHost.kt` in `desktop`.
+- `Json.kt`: a small JSON reader and writer.
+
+`desktop` tests play an editor's part over a socket, debugging `greeting.asm` on
+the Model B's and the Master's real ROMs.
 
 ## Devkit module
 
@@ -837,7 +910,8 @@ names in messages). It depends on `cpu`, for the opcode table, and nothing else.
   BASIC's `[ ... ]`: `.label`, `&` hex, `P%`, `EQUB`/`EQUW`/`EQUD`/`EQUS`, `\`
   and `;` comments, and BASIC expressions with `DIV`, `MOD`, `AND`, `ASC`,
   `CHR$` and the rest. It looks up opcodes in the `cpu` module's `Opcodes`,
-  the same table the CPU and the disassembler use.
+  the same table the CPU and the disassembler use. An `Assembly` also has the
+  source line of each instruction, for debuggers.
 - `CassetteFile.kt`, `UefWriter.kt`: files in the cassette filing system's
   format (256-byte blocks with CRCs, load and exec addresses), written as UEF.
 - `Devkit.kt` (JVM): builds `.bas` and `.asm` files, and the `devkit` command
