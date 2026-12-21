@@ -3,6 +3,9 @@
 
 package beebslop.bbc
 
+import beebslop.cpu.StateReader
+import beebslop.cpu.StateWriter
+
 /**
  * IC32, the 8-bit addressable latch (a 74LS259) on system VIA port B.
  * PB0-PB2 choose a bit and PB3 is its new value (*Advanced User Guide*, 23.2).
@@ -15,6 +18,12 @@ class AddressableLatch {
     fun write(portB: Int) {
         val bit = 1 shl (portB and 0x07)
         value = if (portB and 0x08 != 0) value or bit else value and bit.inv()
+    }
+
+    internal fun save(out: StateWriter) = out.int(value)
+
+    internal fun restore(input: StateReader) {
+        value = input.int(0..0xFF)
     }
 
     operator fun get(bit: Int): Boolean = value and (1 shl bit) != 0

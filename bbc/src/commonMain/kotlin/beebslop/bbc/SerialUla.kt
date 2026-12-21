@@ -3,6 +3,9 @@
 
 package beebslop.bbc
 
+import beebslop.cpu.StateReader
+import beebslop.cpu.StateWriter
+
 /**
  * The serial ULA (*Advanced User Guide*, 20.9): the cassette interface, the
  * cassette motor relay, and the baud rate clocks for the [acia]. Its control
@@ -50,6 +53,26 @@ class SerialUla(private val acia: Acia6850) : IoDevice {
 
     init {
         updateAcia()
+    }
+
+    /** The register and the cassette's timing; the tape keeps its own place ([Tape.saveState]). */
+    internal fun save(out: StateWriter) {
+        out.int(control)
+        out.int(cellTicks)
+        out.int(highTones)
+        out.boolean(carrier)
+        out.boolean(cassetteData)
+        out.int(transmitPhase)
+    }
+
+    /** Puts back what [save] wrote, after the ACIA's own state, which this leaves alone. */
+    internal fun restore(input: StateReader) {
+        control = input.int(0..0xFF)
+        cellTicks = input.int(0 until CELL_TICKS)
+        highTones = input.int(0..Int.MAX_VALUE)
+        carrier = input.boolean()
+        cassetteData = input.boolean()
+        transmitPhase = input.int(0..0xFFFF)
     }
 
     override fun read(offset: Int): Int {

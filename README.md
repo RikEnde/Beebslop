@@ -43,6 +43,7 @@ To run without Gradle or Java installed, see [Standalone app](#standalone-app).
 | `--disc FILE` | Put an SSD or DSD disc image in drive 0 |
 | `--disc1 FILE` | Put an SSD or DSD disc image in drive 1 |
 | `--boot` | Press SHIFT+BREAK at power-on, to boot the disc in drive 0 |
+| `--state FILE` | Carry on from a save state made with **Machine > Save State As...** |
 | `--no-dfs` | Leave out the Model B's disc interface, even if `dnfs.rom` is there |
 | `--type TEXT` | Type TEXT after boot; `\n` starts a new line |
 | `--no-sound` | Run without sound |
@@ -50,7 +51,8 @@ To run without Gradle or Java installed, see [Standalone app](#standalone-app).
 
 The window shows the picture and runs in real time. **Machine** has Pause
 (Cmd+P, or Ctrl+Shift+P off macOS), Power Cycle, Restart As (switch to another
-model, keeping the tape, the discs and the Master's CMOS RAM) and a Sound switch; **Edit** has Paste as Typing;
+model, keeping the tape, the discs and the Master's CMOS RAM), the
+[save states](#save-states) and a Sound switch; **Edit** has Paste as Typing;
 **Tape** inserts, rewinds, ejects and saves cassettes, and turns on Fast Loading;
 **Disc** inserts, ejects, write-protects and saves the discs in drives 0 and 1;
 **Keys** has BREAK and its variants, keys a host keyboard lacks, f0-f9 and the
@@ -319,6 +321,32 @@ changes. The title bar shows each drive's disc and `[DISC]` while the drives run
 VERIFY, and blank formatted discs. [discs/README.md](discs/README.md) says where
 each came from.
 
+### Save states
+
+Beebslop saves the machine when you quit and carries on from there the next time
+it starts: the model, the program in memory, the screen mode, the tape in the
+recorder and how far it has wound, and the discs. The state is kept in
+`~/.beebslop/resume.beebstate`, beside the Master's CMOS RAM. A disc inserted
+from a file stays in that file and is read from it again, so changes made to it
+in the meantime aren't lost. **Machine > Delete Resume State...** deletes that
+state; nothing is saved when you quit that time, so the next start is fresh.
+Starting with a tape, disc, `--type`, `--run` or `--boot` also starts fresh, as
+does `--model` with a model other than the saved one, or `--no-dfs` when the
+saved Model B has its disc interface; the state is then replaced on quitting.
+
+**Machine > Save State As...** saves the machine to a file you name
+(`.beebstate`), and **Load State...** or `--state FILE` carries on from it. Named
+states keep their own copies of the discs, so they still work however the disc
+files change; a disc loaded from one has no file until **Save Disc As...**.
+
+Save states hold everything except the ROMs, including the sideways, shadow and
+paged RAM, and the Master's CMOS RAM, which then replaces the one in
+`~/.beebslop/cmos.bin`. A state saved while a disc command is running is taken
+just after it ends; one that doesn't end within 2 seconds, waiting on an empty
+drive, is saved as though it failed, and DFS tries it again. States are tied to
+the format's version (`BbcSnapshot.VERSION`); one from another version isn't
+loaded, and the machine starts fresh.
+
 ### Standalone app
 
 ```sh
@@ -371,6 +399,8 @@ The production code is in `cpu/src/commonMain/kotlin/beebslop/cpu`.
   `UndocumentedOpcodeException` thrown in strict mode.
 - `InstructionSet.kt`: explicit lookup table for all 256 opcodes, with the 105
   undocumented ones in a separate, marked section.
+- `StateData.kt`: `StateWriter` and `StateReader`, which write and read the
+  values of a save state in order.
 - `Cpu6502.kt`: instruction execution, address calculation, arithmetic, stack,
   and interrupt handling. Each instruction emits its actual read/write sequence;
   cycle counts are derived from those accesses rather than a separate table.
@@ -432,7 +462,9 @@ host I/O. Bus callbacks must not re-enter the CPU or throw.
 Registers are readable but not directly mutable. `state()` returns their values;
 `loadState()` validates and loads them without accessing memory. It clears pending
 NMI and resamples I, preserves the IRQ input and cycle count, and is intended for
-tests/debuggers. It is not an exact whole-machine save-state facility.
+tests/debuggers. It is not an exact whole-machine save-state facility:
+`saveState()` and `restoreState()` are, keeping the interrupt pipeline and the
+cycle count too.
 
 ### Implemented behavior
 
@@ -546,6 +578,15 @@ The production code is in `bbc/src/commonMain/kotlin/beebslop/bbc`.
 | `Wd1770.kt` | The B+ and Master's WD1770 disc controller and its drive control latch |
 | `Mc146818.kt` | The Master's clock, with its CMOS RAM, on the system VIA |
 | `BbcLabels.kt` | Names for the OS entry points, the vectors and the SHEILA registers, for the disassembler and the debugger |
+| `BbcSnapshot.kt` | A save state: the machine's state with its tape, discs and the host's notes |
+
+`BbcMachine.saveState` and `restoreState` save and restore the hardware: the
+CPU, all the RAM, and every chip's registers and counters, built on
+`StateWriter` and `StateReader` in `cpu`. A state only goes back into a machine
+of the same model with the same disc interface. Keys held down, the picture
+drawn so far and the host's sound samples are left out; the picture is drawn
+again within a field. `BbcSnapshot` adds the tape, discs and the host's notes,
+such as file names, in one byte array, so every host gets the same save states.
 
 ### Memory map
 
@@ -845,6 +886,17 @@ pixels, and write PNGs to `bbc/build/test-frames/`:
 - MODE 0 text, and MODE 6's 8 lit and 2 blank lines per row;
 - on the B, B+64 and Master, that the screen drawn from memory for the debugger
   is the same as the field in every mode, scrolled and in shadow RAM.
+
+The save state tests restore every model, just switched on and after saving a
+program to disc partway through the save, and a Model B recording a tape, and
+check that each runs on in step with the original: after running both, every
+chip, all the RAM and the picture match. A Model B saved with its 8271 in the
+middle of a command carries on, DFS tries the command again, and the program
+loads. A Master keeps its CMOS RAM. A state won't go into another model, or a
+Model B without its disc interface, and damaged or foreign files are refused. On
+the desktop, the state to resume from leaves a disc in its file and reads it
+back from there, a missing disc file leaves its drive empty, and the options
+that set up the machine start afresh.
 
 `commonTest` also checks the SAA5050: the letter A with character rounding,
 solid and separated mosaics, when colour changes take effect, and held graphics.

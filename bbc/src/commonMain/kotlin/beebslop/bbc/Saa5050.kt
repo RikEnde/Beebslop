@@ -3,6 +3,9 @@
 
 package beebslop.bbc
 
+import beebslop.cpu.StateReader
+import beebslop.cpu.StateWriter
+
 /**
  * The Mullard SAA5050 teletext character generator behind MODE 7, with the
  * English character set. This follows MAME's `saa5050.cpp`; the character
@@ -54,6 +57,41 @@ class Saa5050 {
 
     /** True while flashing characters are hidden. */
     val flashHidden: Boolean get() = frameCount and 0x30 == 0
+
+    internal fun save(out: StateWriter) {
+        out.int(dots)
+        out.int(foreground)
+        out.int(background)
+        out.int(lineCounter)
+        out.int(frameCount)
+        out.int(fg)
+        for (flag in listOf(graphics, separated, flash, hold, heldSeparated, heldGraphics, nextGraphics, nextSeparated,
+            doubleHeight, doubleHeightOnRow, bottomHalf)) out.boolean(flag)
+        out.int(heldCharacter)
+        out.int(field)
+    }
+
+    internal fun restore(input: StateReader) {
+        dots = input.int(0..0xFFF)
+        foreground = input.int(0..7)
+        background = input.int(0..7)
+        lineCounter = input.int(0..9)
+        frameCount = input.int(0..0x3F)
+        fg = input.int(0..7)
+        graphics = input.boolean()
+        separated = input.boolean()
+        flash = input.boolean()
+        hold = input.boolean()
+        heldSeparated = input.boolean()
+        heldGraphics = input.boolean()
+        nextGraphics = input.boolean()
+        nextSeparated = input.boolean()
+        doubleHeight = input.boolean()
+        doubleHeightOnRow = input.boolean()
+        bottomHalf = input.boolean()
+        heldCharacter = input.int(0..0x7F)
+        field = input.int(0..1)
+    }
 
     fun verticalSync() {
         lineCounter = 9

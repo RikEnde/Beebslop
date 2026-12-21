@@ -53,6 +53,7 @@ const val USAGE = """Usage: beebslop [options]
   --disc FILE         Put an SSD or DSD disc image in drive 0
   --disc1 FILE        Put an SSD or DSD disc image in drive 1
   --boot              Press SHIFT+BREAK at power-on, to boot the disc in drive 0
+  --state FILE        Carry on from a save state made with Machine > Save State As
   --no-dfs            Leave out the Model B's disc interface, even if dnfs.rom is there
   --type TEXT         Type TEXT after boot; \n starts a new line
   --no-sound          Run without sound
@@ -87,7 +88,19 @@ data class Options(
     val boot: Boolean = false,
     val dfs: Boolean = true,
     val typeText: String? = null,
+    /** A save state to carry on from. */
+    val state: File? = null,
+    /** --model was given, so a state to resume must be that model. */
+    val modelChosen: Boolean = false,
 ) {
+    /**
+     * The window carries on from where Beebslop was last quit, unless these
+     * options set up the machine some other way.
+     */
+    val resumes: Boolean
+        get() = state == null && tape == null && run == null && typeText == null && !boot &&
+            discs.all { it == null } && screenshot == null && disassemble == null
+
     companion object {
         fun parse(args: Array<String>): Options {
             var options = Options()
@@ -96,7 +109,7 @@ data class Options(
             while (i < args.size) {
                 options = when (val arg = args[i]) {
                     "--roms" -> options.copy(romDirectory = File(value()))
-                    "--model" -> options.copy(model = value().let { name ->
+                    "--model" -> options.copy(modelChosen = true, model = value().let { name ->
                         BbcModel.named(name) ?: throw IllegalArgumentException(
                             "--model must be one of " + BbcModel.entries.joinToString(", ") { it.shortName },
                         )
@@ -114,6 +127,7 @@ data class Options(
                     "--disc" -> options.copy(discs = listOf(File(value()), options.discs[1]))
                     "--disc1" -> options.copy(discs = listOf(options.discs[0], File(value())))
                     "--boot" -> options.copy(boot = true)
+                    "--state" -> options.copy(state = File(value()))
                     "--no-dfs" -> options.copy(dfs = false)
                     "--type" -> options.copy(typeText = value().replace("\\n", "\n"))
                     "--disassemble" -> options.copy(disassemble = parseRange(value()))
@@ -136,6 +150,14 @@ data class Options(
             }
             if (options.debugPort != null && (options.disassemble != null || options.screenshot != null)) {
                 throw IllegalArgumentException("--debug-port needs the window: no --disassemble or --screenshot with it")
+            }
+            if (options.state != null && (options.modelChosen || options.discs.any { it != null } ||
+                    options.tape != null || options.run != null || !options.dfs)
+            ) {
+                throw IllegalArgumentException("--state brings its own model, tape and discs: no --model, --tape, --run, --disc or --no-dfs with it")
+            }
+            if (options.state != null && (options.screenshot != null || options.disassemble != null)) {
+                throw IllegalArgumentException("--state needs the window: no --screenshot or --disassemble with it")
             }
             if (options.origin != null && options.disassemble == null) {
                 throw IllegalArgumentException("--origin only goes with --disassemble")
@@ -220,9 +242,29 @@ class Roms private constructor(private val directory: File?, private val dfs: Bo
      * A [model] just switched on, with the Master's CMOS RAM from [cmos], or
      * the factory settings if it is null.
      */
-    fun newMachine(model: BbcModel = BbcModel.DEFAULT, cmos: ByteArray? = null): BbcMachine {
+    fun newMachine(model: BbcModel = BbcModel.DEFAULT, cmos: ByteArray? = null, discInterface: Boolean = hasDiscs(model)): BbcMachine {
         val (os, paged) = forModel(model)
-        return BbcMachine(model, os, paged, discInterface = model.has1770 || model == BbcModel.B && hasDfs, cmos = cmos)
+        // A Model B without its disc interface has no DNFS either.
+        val fitted = if (model == BbcModel.B && !discInterface) paged - 14 else paged
+        return BbcMachine(model, os, fitted, discInterface = discInterface, cmos = cmos)
+    }
+
+    /** [model] has a disc interface: its own 1770, or the Model B's with DNFS. */
+    fun hasDiscs(model: BbcModel): Boolean = model.has1770 || model == BbcModel.B && hasDfs
+
+    /**
+     * Checks that a [model] with or without a [discInterface] can be made
+     * from these ROMs, as a save state needs.
+     * @throws IOException saying why not.
+     */
+    fun check(model: BbcModel, discInterface: Boolean) {
+        forModel(model)
+        if (model == BbcModel.B && discInterface && !hasDfs) {
+            throw IOException(
+                "It needs the disc interface: " +
+                    (directory?.let { "put $DFS in ${it.path}" } ?: "this build has no $DFS") + ", and don't pass --no-dfs.",
+            )
+        }
     }
 
     companion object {
@@ -261,6 +303,12 @@ fun defaultTapeDirectory(): File = mediaDirectory("tapes")
 
 /** Where Insert Disc starts browsing. */
 fun defaultDiscDirectory(): File = mediaDirectory("discs")
+
+/** Where Save State As and Load State start: ~/Documents, or home. */
+fun defaultStateDirectory(): File {
+    val home = File(System.getProperty("user.home"))
+    return File(home, "Documents").takeIf { it.isDirectory } ?: home
+}
 
 /** Where Save As starts: [directory], unless it is inside the app; then ~/Documents, or home. */
 fun saveDirectory(directory: File): File {

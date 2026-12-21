@@ -4,6 +4,9 @@
 
 package beebslop.bbc
 
+import beebslop.cpu.StateReader
+import beebslop.cpu.StateWriter
+
 /**
  * Demodulated cassette signal, one value per tape cell: a 1/1200 s stretch
  * holding one cycle of 1200 Hz (ZERO) or two of 2400 Hz (ONE). SILENCE has
@@ -51,6 +54,12 @@ class Tape private constructor(private var cells: ByteArray, size: Int) : Casset
     val seconds: Double get() = length / CELLS_PER_SECOND.toDouble()
 
     fun rewind() { position = 0 }
+
+    /** Writes the tape as it is now, recordings and position included, for [restoreState]. */
+    fun saveState(out: StateWriter) {
+        out.bytes(cells, 0, length)
+        out.int(position)
+    }
 
     override fun readBit(): TapeBit {
         if (atEnd) {
@@ -230,6 +239,15 @@ class Tape private constructor(private var cells: ByteArray, size: Int) : Casset
 
         /** An empty tape, for recording. */
         fun blank(): Tape = Tape(ByteArray(1 shl 16), 0)
+
+        /** The tape [saveState] wrote. */
+        fun restoreState(input: StateReader): Tape {
+            val cells = input.bytes()
+            require(cells.all { it in ZERO..SILENCE }) { "The save state is damaged" }
+            return Tape(cells.copyOf(maxOf(cells.size, 1 shl 16)), cells.size).also {
+                it.position = input.int(0..Int.MAX_VALUE)
+            }
+        }
 
         /** @throws IllegalArgumentException if [image] is not a well-formed UEF file. */
         fun parse(image: ByteArray): Tape {

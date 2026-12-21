@@ -4,6 +4,8 @@
 package beebslop.bbc
 
 import beebslop.cpu.MemoryBus
+import beebslop.cpu.StateReader
+import beebslop.cpu.StateWriter
 
 /**
  * Address decoding (*Advanced User Guide*, chapter 17, for the Model B):
@@ -154,6 +156,27 @@ class BbcMemoryBus(
 
     /** What the display reads: main RAM, or shadow RAM when [displayShadow]. */
     val screenMemory: ByteArray get() = if (displayShadow) shadow!! else ram
+
+    /** ACCCON, ROMSEL and the RAM beyond main RAM: shadow, paged, HAZEL and sideways. */
+    internal fun save(out: StateWriter) {
+        out.int(acccon)
+        out.int(instructionAddress)
+        for (memory in listOfNotNull(shadow, pagedRam, hazel)) out.bytes(memory)
+        roms.save(out)
+    }
+
+    /** Puts back what [save] wrote; the display then shows the RAM it did. */
+    internal fun restore(input: StateReader) {
+        acccon = input.int(0..0xFF)
+        instructionAddress = input.int(0..0xFFFF)
+        for (memory in listOfNotNull(shadow, pagedRam, hazel)) {
+            val saved = input.bytes()
+            require(saved.size == memory.size) { "The save state is damaged" }
+            saved.copyInto(memory)
+        }
+        roms.restore(input)
+        onDisplayChange?.invoke(displayShadow)
+    }
 
     private fun readMapped(address: Int, sideEffects: Boolean): Int = when (address shr 12) {
         0x0, 0x1, 0x2 -> ram[address and ramMask].toInt() and 0xFF

@@ -3,6 +3,9 @@
 
 package beebslop.bbc
 
+import beebslop.cpu.StateReader
+import beebslop.cpu.StateWriter
+
 /**
  * The Model B keyboard: 10 columns by 8 rows, and the eight start-up option
  * links in row 0 of columns 2-9. BREAK is wired to reset, not to the matrix.
@@ -50,6 +53,21 @@ class KeyboardMatrix {
     }
 
     fun isLinkFitted(number: Int): Boolean = links and (1 shl number) != 0
+
+    /** The links and the scan; keys held now are not kept. */
+    internal fun save(out: StateWriter) {
+        out.int(links)
+        out.int(column)
+        out.boolean(keyInColumn)
+    }
+
+    /** Puts back what [save] wrote, with every key up. */
+    internal fun restore(input: StateReader) {
+        links = input.int(0..0x1FE)
+        releaseAll()
+        column = input.int(0..0x0F)
+        keyInColumn = input.boolean()
+    }
 
     /** A polled read: the slow data bus value with bit 7 replaced by the key state. */
     fun poll(dataBus: Int): Int {

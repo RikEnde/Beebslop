@@ -3,6 +3,9 @@
 
 package beebslop.bbc
 
+import beebslop.cpu.StateReader
+import beebslop.cpu.StateWriter
+
 /** Receives the 6845's outputs, one call per character time. */
 interface CrtcOutput {
     /**
@@ -97,6 +100,49 @@ class Crtc6845 : IoDevice {
         } else if (address < registers.size) {
             registers[address] = value and WRITE_MASKS[address]
         }
+    }
+
+    /** The registers and counters; [output] is the machine's. */
+    internal fun save(out: StateWriter) {
+        out.ints(registers)
+        out.int(address)
+        out.int(character)
+        out.int(raster)
+        out.int(row)
+        out.boolean(inAdjust)
+        out.int(adjustLine)
+        out.int(field)
+        out.int(vsyncCounter)
+        out.int(rowAddress)
+        out.boolean(verticalDisplay)
+        out.int(cursorBlinkCount)
+        out.boolean(cursorBlinkOn)
+        out.int(displayHistory)
+        out.int(cursorHistory)
+        out.boolean(vsync)
+        out.long(frames)
+    }
+
+    internal fun restore(input: StateReader) {
+        val saved = input.ints()
+        require(saved.size == registers.size && saved.indices.all { saved[it] and WRITE_MASKS[it].inv() == 0 }) { "The save state is damaged" }
+        saved.copyInto(registers)
+        address = input.int(0..0x1F)
+        character = input.int(0..0xFF)
+        raster = input.int(0..0x1F)
+        row = input.int(0..0x7F)
+        inAdjust = input.boolean()
+        adjustLine = input.int(0..0xFF)
+        field = input.int(0..1)
+        vsyncCounter = input.int(0..0x0F)
+        rowAddress = input.int(0..0x3FFF)
+        verticalDisplay = input.boolean()
+        cursorBlinkCount = input.int(0..0xFF)
+        cursorBlinkOn = input.boolean()
+        displayHistory = input.int(0..7)
+        cursorHistory = input.int(0..7)
+        vsync = input.boolean()
+        frames = input.long()
     }
 
     private val interlaceVideo: Boolean get() = registers[8] and 0x03 == 0x03

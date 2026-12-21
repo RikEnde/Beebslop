@@ -5,6 +5,7 @@ package beebslop.desktop
 
 import beebslop.bbc.BbcClock
 import beebslop.bbc.BbcMachine
+import beebslop.bbc.BbcSnapshot
 import beebslop.bbc.Disc
 import beebslop.bbc.KeyboardMatrix.Key
 import beebslop.bbc.KeyboardText
@@ -33,6 +34,9 @@ import java.util.concurrent.ConcurrentLinkedQueue
  * Master's CMOS RAM is saved to [cmosFile], if there is one, a couple of
  * seconds after the MOS changes it and when the emulator stops; a missing
  * file starts with the factory settings.
+ *
+ * [snapshot] saves the machine and its media for [restore] to carry on from,
+ * as a save state.
  */
 class Emulator(
     private var newMachine: (cmos: ByteArray?) -> BbcMachine,
@@ -221,6 +225,97 @@ class Emulator(
         } catch (e: IOException) {
             done(e)
         }
+    }
+
+    /**
+     * Hands [receive], on the emulation thread, the machine and its media as
+     * they are between frames, with [notes] for the host. A disc command under
+     * way is finished first. With [embedDiscs] off, a disc saved to a file is
+     * saved now and left out, its file named in the notes, for [restore] to read
+     * again: the state to resume from does that, so the file stays the disc's
+     * only copy. A named state keeps its own copies, so it still works later.
+     */
+    fun snapshot(notes: Map<String, String>, embedDiscs: Boolean, receive: (BbcSnapshot) -> Unit) = post {
+        receive(takeSnapshot(it, notes, embedDiscs))
+    }
+
+    /** [snapshot] of the machine as [stop] left it, taken on the calling thread. */
+    fun snapshotAfterStop(notes: Map<String, String>, embedDiscs: Boolean): BbcSnapshot {
+        check(thread == null) { "Stop the emulator first" }
+        return takeSnapshot(machine, notes, embedDiscs)
+    }
+
+    private fun takeSnapshot(machine: BbcMachine, notes: Map<String, String>, embedDiscs: Boolean): BbcSnapshot {
+        machine.finishDiscCommand()
+        val all = LinkedHashMap(notes)
+        val discs = slots.mapIndexed { drive, slot ->
+            val file = slot?.file
+            if (slot == null || file == null || embedDiscs) return@mapIndexed slot?.disc
+            saveDisc(drive)
+            if (slot.file == null) return@mapIndexed slot.disc // It couldn't be saved: keep this copy.
+            all[discFileNote(drive)] = file.absolutePath
+            all[discProtectedNote(drive)] = slot.disc.writeProtected.toString()
+            null
+        }
+        return BbcSnapshot.of(machine, tape, discs, all)
+    }
+
+    /**
+     * Carries on from [snapshot] on a machine [newMachine] makes, which must
+     * be its model, with its disc interface, tape and discs; the ones in now
+     * come out. A disc it left in a file is read from there again, write
+     * protected as it was; if that fails the drive is left empty and its file
+     * is named in the list [done] gets. A disc that came in the snapshot has
+     * no file: Save Disc As keeps its changes. The Master's CMOS RAM is the
+     * state's, and is saved as usual. [done] gets that list, or the error that
+     * kept the machine as it was, on the emulation thread.
+     */
+    fun restore(
+        snapshot: BbcSnapshot,
+        newMachine: (cmos: ByteArray?) -> BbcMachine,
+        done: (missing: List<String>, error: Exception?) -> Unit = { _, _ -> },
+    ) = post { old ->
+        val missing = ArrayList<String>()
+        val discs = List(2) { drive ->
+            snapshot.discs[drive]?.let { return@List Slot(it, null, it.changes) }
+            val path = snapshot.notes[discFileNote(drive)] ?: return@List null
+            try {
+                val file = File(path)
+                val disc = DiscFile.load(file)
+                if (snapshot.notes[discProtectedNote(drive)] == "true") disc.writeProtected = true
+                Slot(disc, file.takeUnless(::isBundled), disc.changes)
+            } catch (e: IOException) {
+                missing += path
+                null
+            }
+        }
+        var freshCmosSaved = 0L
+        val fresh = try {
+            newMachine(old.rtc?.ram?.copyOf() ?: loadCmos()).also { fresh ->
+                fresh.rtc?.time = ::hostTime
+                fresh.serialUla.tape = snapshot.tape
+                for (drive in 0..1) fresh.fdc?.drives?.get(drive)?.disc = discs[drive]?.disc
+                // A CMOS RAM that differs from the one saved counts as a change.
+                freshCmosSaved = fresh.rtc?.changes ?: 0L
+                snapshot.restoreInto(fresh)
+            }
+        } catch (e: Exception) {
+            done(emptyList(), e)
+            return@post
+        }
+        for (drive in slots.indices) saveDisc(drive)
+        saveCmos()
+        this.newMachine = newMachine
+        tape = snapshot.tape
+        discs.toTypedArray().copyInto(slots)
+        typist.cancel(old)
+        natural.reset()
+        unfinished = null
+        machine = fresh
+        cmosSaved = freshCmosSaved
+        cmosDirtySince = -1
+        paused = false
+        done(missing, null)
     }
 
     /** Switch off and on: fresh RAM and chips, and a cold start. Cassette, discs and CMOS RAM stay. */
@@ -428,6 +523,9 @@ class Emulator(
 
     companion object {
         const val SAMPLE_RATE = 48_000
+
+        private fun discFileNote(drive: Int) = "disc$drive.file"
+        private fun discProtectedNote(drive: Int) = "disc$drive.protected"
         private const val MODIFIER_BREAK_FRAMES = 25
         private const val NANOS_PER_TICK = 1_000_000_000L / BbcClock.TICKS_PER_SECOND
         const val MIN_FRAME_TICKS = 35_000L // 17.5 ms
