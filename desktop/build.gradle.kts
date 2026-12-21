@@ -15,6 +15,7 @@ kotlin {
             implementation(project(":bbc"))
             implementation(project(":debugger"))
             implementation(project(":devkit"))
+            implementation(project(":dap"))
         }
         jvmTest.dependencies { implementation(kotlin("test")) }
     }

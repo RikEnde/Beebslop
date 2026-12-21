@@ -9,6 +9,7 @@ import beebslop.bbc.Disc
 import beebslop.bbc.KeyboardMatrix.Key
 import beebslop.bbc.KeyboardText
 import beebslop.bbc.Tape
+import beebslop.dap.DapServer
 import beebslop.debugger.DebuggerWindow
 import java.awt.BorderLayout
 import java.awt.FileDialog
@@ -98,6 +99,30 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
             }
         }
         emulator.start()
+        options.debugPort?.let { startDebugServer(it) }
+    }
+
+    /** Waits for an editor, and says where on standard output, which tells the editor that it can connect. */
+    private fun startDebugServer(port: Int) {
+        val host = EditorHost(
+            emulator,
+            inserted = { source ->
+                SwingUtilities.invokeLater {
+                    tapeName = source.name
+                    fastLoadingItem.isSelected = true
+                    updateTitle()
+                }
+            },
+            close = { SwingUtilities.invokeLater { frame.dispose() } },
+        )
+        try {
+            val server = DapServer(port, host)
+            server.start()
+            println("DAP server listening at: 127.0.0.1:${server.port}")
+        } catch (e: IOException) {
+            System.err.println("Couldn't listen on port $port: ${e.message}")
+            JOptionPane.showMessageDialog(frame, "Couldn't listen for an editor on port $port:\n${e.message}", "Beebslop", JOptionPane.ERROR_MESSAGE)
+        }
     }
 
     override fun frameReady(frameCount: Long) = screen.repaint()

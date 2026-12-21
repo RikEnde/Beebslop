@@ -16,6 +16,31 @@ import kotlin.test.assertTrue
  */
 class ModelRomTest {
     @Test
+    fun screenDrawnFromMemoryMatchesTheField() {
+        for (model in listOf(BbcModel.B, BbcModel.B_PLUS_64, BbcModel.MASTER_128)) withMachine(model) { machine ->
+            machine.runForSeconds(2.5)
+            val drawn = IntArray(Video.WIDTH * Video.HEIGHT)
+            val shadow = if (model.hasShadowRam) (128..135).toList() else emptyList()
+            for (mode in (0..7) + shadow) {
+                machine.vdu(22, mode)
+                // Scroll, so the screen start moves and the picture wraps round memory.
+                repeat(5) { machine.vdu(*IntArray(16) { if (it % 2 == 0) 10 else 65 + it }) }
+                // Red, flashing, double height in MODE 7; elsewhere ignored or colours.
+                if (mode and 7 == 7) machine.vdu(13, 10, 129, 136, 'H'.code, 141, 'I'.code)
+                machine.runForSeconds(0.1)
+                // The cursor and flashing change between fields, so allow a few tries.
+                val matches = (1..60).any {
+                    machine.runForSeconds(0.0213)
+                    machine.video.drawScreenInto(drawn)
+                    drawn.contentEquals(machine.video.pixels)
+                }
+                assertTrue(drawn.any { it != 0 }, "$model MODE $mode is blank")
+                assertTrue(matches, "$model MODE $mode")
+            }
+        }
+    }
+
+    @Test
     fun modelABootsWith16K() = withMachine(BbcModel.A) { machine ->
         machine.runForSeconds(2.0)
         val text = machine.teletextLines().joinToString("\n")
