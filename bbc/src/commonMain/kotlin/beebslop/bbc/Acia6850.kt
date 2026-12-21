@@ -3,6 +3,9 @@
 
 package beebslop.bbc
 
+import beebslop.cpu.StateReader
+import beebslop.cpu.StateWriter
+
 /**
  * The 6850 ACIA at `&FE08` (control and status) and `&FE09` (data), repeated
  * through `&FE0F`. It serves the cassette and RS423 (*Advanced User Guide*,
@@ -83,6 +86,52 @@ class Acia6850 : IoDevice {
             (transmitInterruptEnabled && status and TDRE != 0 && status and CTS == 0) ||
                 (receiveInterruptEnabled && (status and RDRF != 0 || dcdInterrupt != DCD_IRQ_NONE))
             )
+
+    internal fun save(out: StateWriter) {
+        for (value in intArrayOf(
+            control, transmitData, receiveData, dcdInterrupt, divide, bits, parity, stopBits,
+            rxState, rxCounter, rxShift, rxParity, rxBits, txState, txCounter, txShift, txParity, txBits, status,
+        )) out.int(value)
+        for (flag in booleanArrayOf(
+            firstMasterReset, overrunPending, brk, transmitInterruptEnabled, receiveInterruptEnabled,
+            rts, txd, rxd, dcd, cts, rxWaitMark,
+        )) out.boolean(flag)
+    }
+
+    internal fun restore(input: StateReader) {
+        control = input.int(0..0xFF)
+        transmitData = input.int(0..0xFF)
+        receiveData = input.int(0..0xFF)
+        dcdInterrupt = input.int(DCD_IRQ_NONE..DCD_IRQ_READ_DATA)
+        divide = input.int(0..64)
+        bits = input.int(0..8)
+        parity = input.int(PARITY_NONE..PARITY_EVEN)
+        stopBits = input.int(0..2)
+        rxState = input.int(STATE_START..STATE_STOP)
+        rxCounter = input.int(0..Int.MAX_VALUE)
+        rxShift = input.int(0..0x1FF)
+        rxParity = input.int(0..1)
+        rxBits = input.int(0..9)
+        txState = input.int(STATE_START..STATE_STOP)
+        txCounter = input.int(0..Int.MAX_VALUE)
+        txShift = input.int(0..0xFF)
+        txParity = input.int(0..1)
+        txBits = input.int(0..9)
+        val savedStatus = input.int(0..0xFF)
+        firstMasterReset = input.boolean()
+        overrunPending = input.boolean()
+        brk = input.boolean()
+        transmitInterruptEnabled = input.boolean()
+        receiveInterruptEnabled = input.boolean()
+        rts = input.boolean()
+        txd = input.boolean()
+        rxd = input.boolean()
+        dcd = input.boolean()
+        cts = input.boolean()
+        rxWaitMark = input.boolean()
+        // After cts, whose setter changes the status.
+        status = savedStatus
+    }
 
     override fun read(offset: Int): Int {
         if (offset and 1 == 0) {

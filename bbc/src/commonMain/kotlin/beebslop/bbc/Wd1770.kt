@@ -3,6 +3,9 @@
 
 package beebslop.bbc
 
+import beebslop.cpu.StateReader
+import beebslop.cpu.StateWriter
+
 /**
  * The WD1770 floppy disc controller of the B+ and Master, with two drives,
  * and the drive control latch beside it.
@@ -135,6 +138,11 @@ class Wd1770(private val board: Board) : DiscController {
     }
 
     private fun writeControl(value: Int) {
+        if (decodeControl(value)) resetChip()
+    }
+
+    /** Takes the latch's drive, side and density from [value]; returns true if it holds the 1770 in reset. */
+    private fun decodeControl(value: Int): Boolean {
         control = value
         selected = when {
             value and 1 != 0 -> 0
@@ -154,7 +162,52 @@ class Wd1770(private val board: Board) : DiscController {
                 reset = value and 0x04 == 0
             }
         }
-        if (reset) resetChip()
+        return reset
+    }
+
+    /** A command is under way; [save] can't keep one, so it is best to wait for it to end. */
+    override val commandRunning: Boolean get() = busy
+
+    /**
+     * The registers, the latch, the motor and the heads; the discs are media,
+     * saved apart ([Disc.saveState]). A command under way can't be kept: it is
+     * saved as though abandoned, ending with Record Not Found, so DFS retries it.
+     */
+    internal fun save(out: StateWriter) {
+        out.int(control)
+        out.int(trackRegister)
+        out.int(sectorRegister)
+        out.int(dataRegister)
+        out.int(command)
+        out.int(direction)
+        out.int(if (busy) flags or RECORD_NOT_FOUND else flags)
+        out.boolean(typeOne)
+        out.boolean(dataRequest && !busy)
+        out.boolean(intrq || busy)
+        out.boolean(motorOn)
+        out.boolean(spunUp)
+        out.int(idleTurns)
+        out.int(revolution)
+        for (drive in drives) out.int(drive.headTrack)
+    }
+
+    internal fun restore(input: StateReader) {
+        resetChip()
+        decodeControl(input.int(0..0xFF))
+        trackRegister = input.int(0..0xFF)
+        sectorRegister = input.int(0..0xFF)
+        dataRegister = input.int(0..0xFF)
+        command = input.int(0..0xFF)
+        direction = input.int(-1..1)
+        flags = input.int(0..0xFF)
+        typeOne = input.boolean()
+        dataRequest = input.boolean()
+        intrq = input.boolean()
+        motorOn = input.boolean()
+        spunUp = input.boolean()
+        idleTurns = input.int(0..Int.MAX_VALUE)
+        revolution = input.int(0 until REVOLUTION)
+        for (drive in drives) drive.headTrack = input.int(0..MAX_HEAD_TRACK)
     }
 
     /** The machine's reset clears the latch, which holds the 1770 in reset. */

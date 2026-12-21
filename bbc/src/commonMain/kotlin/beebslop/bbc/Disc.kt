@@ -3,6 +3,9 @@
 
 package beebslop.bbc
 
+import beebslop.cpu.StateReader
+import beebslop.cpu.StateWriter
+
 /**
  * A floppy disc as the 8271 sees it: on each side, tracks of sectors, each with
  * an ID field (track, head, sector number and size code) and its data, at a
@@ -54,6 +57,23 @@ class Disc private constructor(val sides: Int, private val tracks: Array<Array<T
         return out
     }
 
+    /** Writes the whole disc, sector by sector, for [restoreState]; [changes] restarts from 0. */
+    fun saveState(out: StateWriter) {
+        out.int(sides)
+        out.boolean(writeProtected)
+        for (side in tracks) for (track in side) {
+            out.int(track.sectors.size)
+            for (sector in track.sectors) {
+                out.int(sector.track)
+                out.int(sector.head)
+                out.int(sector.number)
+                out.int(sector.sizeCode)
+                out.int(sector.position)
+                out.bytes(sector.data)
+            }
+        }
+    }
+
     /** One track: its sectors in the order they pass the head. */
     class Track(val sectors: List<Sector>)
 
@@ -87,6 +107,20 @@ class Disc private constructor(val sides: Int, private val tracks: Array<Array<T
 
         /** The bytes from one sector's ID field to the next's: data, CRC, gap 3 and the next mark. */
         internal fun sectorLength(size: Int, gap3: Int) = DATA_OFFSET + size + 2 + gap3 + ID_MARK
+
+        /** The disc [saveState] wrote. */
+        fun restoreState(input: StateReader): Disc {
+            val sides = input.int(1..2)
+            val writeProtected = input.boolean()
+            val tracks = Array(sides) {
+                Array(TRACKS) {
+                    Track(List(input.int(0..BYTES_PER_TRACK)) {
+                        Sector(input.int(0..0xFF), input.int(0..0xFF), input.int(0..0xFF), input.int(0..0xFF), input.int(), input.bytes())
+                    })
+                }
+            }
+            return Disc(sides, tracks).also { it.writeProtected = writeProtected }
+        }
 
         /**
          * A freshly formatted disc, as FORM40 or FORM80 leaves it: an empty

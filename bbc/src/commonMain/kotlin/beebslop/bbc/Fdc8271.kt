@@ -3,6 +3,9 @@
 
 package beebslop.bbc
 
+import beebslop.cpu.StateReader
+import beebslop.cpu.StateWriter
+
 /**
  * The Intel 8271 floppy disc controller of the Acorn disc interface, at
  * `&FE80-&FE9F`, with its two drives. Commands, parameters, results, special
@@ -156,6 +159,78 @@ class Fdc8271 : DiscController {
         mode = 0xC0
         outputPort = 0
         scanCount.fill(0)
+    }
+
+    /** A command is using the drive; [save] can't keep one, so it is best to wait for it to end. */
+    override val commandRunning: Boolean get() = phase == PHASE_EXEC
+
+    /**
+     * The registers, the parameters, the head load and the heads; the discs are
+     * media, saved apart ([Disc.saveState]). A command using the drive can't be
+     * kept: it is saved as though it ended with "sector not found", so DFS
+     * retries it.
+     */
+    internal fun save(out: StateWriter) {
+        val abandoned = phase == PHASE_EXEC
+        out.int(if (abandoned) PHASE_RESULT else phase)
+        out.ints(command)
+        out.int(commandLength)
+        out.int(expected)
+        out.int(if (abandoned) ERR_NF else result)
+        out.boolean(irq || abandoned)
+        out.boolean(drq && !abandoned)
+        out.int(data)
+        out.int(mode)
+        out.int(outputPort)
+        out.int(stepRate)
+        out.int(headSettle)
+        out.int(indexCount)
+        out.int(headLoadTime)
+        out.ints(pcn)
+        for (d in 0..1) out.ints(badTracks[d])
+        for (d in 0..1) out.boolean(notReady[d])
+        out.int(scanSector)
+        out.ints(scanCount)
+        out.int(revolution)
+        out.int(idleIndexes)
+        out.boolean(headLoaded)
+        out.int(selectedDrive)
+        for (drive in drives) out.int(drive.headTrack)
+    }
+
+    internal fun restore(input: StateReader) {
+        reset()
+        phase = input.int(PHASE_IDLE..PHASE_RESULT)
+        require(phase != PHASE_EXEC) { "The save state is damaged" }
+        load(input, command, 0..0xFF)
+        commandLength = input.int(0..command.size)
+        expected = input.int(0..command.size)
+        result = input.int(0..0xFF)
+        irq = input.boolean()
+        drq = input.boolean()
+        data = input.int(0..0xFF)
+        mode = input.int(0..0xFF)
+        outputPort = input.int(0..0x3F)
+        stepRate = input.int(0..0xFF)
+        headSettle = input.int(0..0xFF)
+        indexCount = input.int(0..0x0F)
+        headLoadTime = input.int(0..0x0F)
+        load(input, pcn, 0..0xFF)
+        for (d in 0..1) load(input, badTracks[d], 0..0xFF)
+        for (d in 0..1) notReady[d] = input.boolean()
+        scanSector = input.int(0..0xFF)
+        load(input, scanCount, 0..0xFF)
+        revolution = input.int(0 until TICKS_PER_REVOLUTION)
+        idleIndexes = input.int(0..Int.MAX_VALUE)
+        headLoaded = input.boolean()
+        selectedDrive = input.int(0..1)
+        for (drive in drives) drive.headTrack = input.int(0..MAX_HEAD_TRACK)
+    }
+
+    private fun load(input: StateReader, into: IntArray, range: IntRange) {
+        val saved = input.ints()
+        require(saved.size == into.size && saved.all { it in range }) { "The save state is damaged" }
+        saved.copyInto(into)
     }
 
     private fun status(): Int {

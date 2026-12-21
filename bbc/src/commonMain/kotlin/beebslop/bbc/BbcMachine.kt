@@ -4,6 +4,8 @@
 package beebslop.bbc
 
 import beebslop.cpu.Cpu6502
+import beebslop.cpu.StateReader
+import beebslop.cpu.StateWriter
 
 /**
  * One BBC Micro of [model] ([BbcModel]), as just powered on, with the OS in
@@ -168,6 +170,103 @@ class BbcMachine(
     }
 
     fun runForSeconds(seconds: Double) = runForTicks((seconds * BbcClock.TICKS_PER_SECOND).toLong())
+
+    /** Which disc interface is fitted, so a state only goes back into a machine like it. */
+    private val discInterfaceName: String get() = when (fdc) {
+        is Wd1770 -> "1770"
+        is Fdc8271 -> "8271"
+        else -> "none"
+    }
+
+    /**
+     * The machine's state: CPU, all the RAM, and every chip, enough for
+     * [restoreState] on a machine of the same [model] and disc interface to
+     * carry on exactly here. The ROMs and the media (tape and discs) are not
+     * in it: [BbcSnapshot] keeps the media. Keys held now are not kept. Call
+     * [finishDiscCommand] first, as a disc command under way can't be kept.
+     */
+    fun saveState(): ByteArray {
+        val out = StateWriter()
+        out.string(model.shortName)
+        out.string(discInterfaceName)
+        cpu.saveState(out)
+        out.bytes(ram)
+        out.long(clock.ticks)
+        bus.save(out)
+        keyboard.save(out)
+        latch.save(out)
+        sound.save(out)
+        crtc.save(out)
+        videoUla.save(out)
+        video.save(out)
+        acia.save(out)
+        serialUla.save(out)
+        systemVia.save(out)
+        userVia.save(out)
+        when (val controller = fdc) {
+            is Wd1770 -> controller.save(out)
+            is Fdc8271 -> controller.save(out)
+        }
+        rtc?.save(out)
+        out.boolean(nmiLine)
+        out.int(slowDataBus)
+        out.boolean(soundWriting)
+        out.int(portB)
+        return out.toByteArray()
+    }
+
+    /**
+     * Carries on from [state], which [saveState] made on a machine like this
+     * one. The media must already be in.
+     * @throws IllegalArgumentException if [state] is from another model or disc
+     * interface, or damaged; the machine is then in no fit state to run.
+     */
+    fun restoreState(state: ByteArray) {
+        val input = StateReader(state)
+        val saved = input.string()
+        require(saved == model.shortName) { "The saved state is for the ${BbcModel.named(saved)?.title ?: saved}, not the ${model.title}" }
+        val savedDiscs = input.string()
+        require(savedDiscs == discInterfaceName) {
+            if (savedDiscs == "none") "The saved state is for a ${model.title} without a disc interface"
+            else "The saved state is for a ${model.title} with a disc interface"
+        }
+        cpu.restoreState(input)
+        val savedRam = input.bytes()
+        require(savedRam.size == ram.size) { "The save state is damaged" }
+        savedRam.copyInto(ram)
+        clock.restore(input.long())
+        bus.restore(input)
+        keyboard.restore(input)
+        latch.restore(input)
+        sound.restore(input)
+        crtc.restore(input)
+        videoUla.restore(input)
+        video.restore(input)
+        acia.restore(input)
+        serialUla.restore(input)
+        systemVia.restore(input)
+        userVia.restore(input)
+        when (val controller = fdc) {
+            is Wd1770 -> controller.restore(input)
+            is Fdc8271 -> controller.restore(input)
+        }
+        rtc?.restore(input)
+        nmiLine = input.boolean()
+        slowDataBus = input.int(0..0xFF)
+        soundWriting = input.boolean()
+        portB = input.int(0..0xFF)
+        require(input.atEnd) { "The save state is damaged" }
+    }
+
+    /**
+     * Runs on until the disc controller is between commands, for at most
+     * [limitTicks]: a command waiting on an empty drive never ends.
+     */
+    fun finishDiscCommand(limitTicks: Int = 2 * BbcClock.TICKS_PER_SECOND) {
+        val controller = fdc ?: return
+        val start = clock.ticks
+        while (controller.commandRunning && clock.ticks - start < limitTicks) step()
+    }
 
     /**
      * The MODE 7 screen as text: 25 rows of R1 characters from the 6845 start

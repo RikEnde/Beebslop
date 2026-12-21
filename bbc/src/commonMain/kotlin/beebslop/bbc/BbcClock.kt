@@ -3,6 +3,9 @@
 
 package beebslop.bbc
 
+import beebslop.cpu.StateReader
+import beebslop.cpu.StateWriter
+
 /**
  * Machine time in 0.5-microsecond (2 MHz) ticks.
  *
@@ -39,6 +42,10 @@ class BbcClock {
             ticks++
             listener(ticks)
         }
+    }
+
+    internal fun restore(ticks: Long) {
+        this.ticks = ticks
     }
 
     /** One ordinary 2 MHz bus cycle. */

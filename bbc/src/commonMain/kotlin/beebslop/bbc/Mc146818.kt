@@ -3,6 +3,9 @@
 
 package beebslop.bbc
 
+import beebslop.cpu.StateReader
+import beebslop.cpu.StateWriter
+
 /**
  * The Master 128's MC146818 real-time clock, whose 50 bytes of battery-backed
  * RAM ([ram], "CMOS RAM") hold the `*CONFIGURE` settings.
@@ -60,6 +63,35 @@ class Mc146818(cmos: ByteArray? = null) {
                 changes++
             }
         }
+    }
+
+    /** The RAM and registers; the time is the host's. */
+    internal fun save(out: StateWriter) {
+        out.bytes(ram)
+        out.ints(alarms)
+        out.int(address)
+        out.int(registerA)
+        out.int(registerB)
+        out.boolean(oldAddressStrobe)
+        out.boolean(oldDataStrobe)
+    }
+
+    /** Puts back what [save] wrote; a RAM that differs counts as a change, for the host to save. */
+    internal fun restore(input: StateReader) {
+        val saved = input.bytes()
+        require(saved.size == RAM_SIZE) { "The save state is damaged" }
+        if (!saved.contentEquals(ram)) {
+            saved.copyInto(ram)
+            changes++
+        }
+        val savedAlarms = input.ints()
+        require(savedAlarms.size == alarms.size && savedAlarms.all { it in 0..0xFF }) { "The save state is damaged" }
+        savedAlarms.copyInto(alarms)
+        address = input.int(0..0x3F)
+        registerA = input.int(0..0x7F)
+        registerB = input.int(0..0xFF)
+        oldAddressStrobe = input.boolean()
+        oldDataStrobe = input.boolean()
     }
 
     // ------------------------------------------------- the system VIA wiring

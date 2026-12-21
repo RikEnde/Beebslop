@@ -3,6 +3,9 @@
 
 package beebslop.bbc
 
+import beebslop.cpu.StateReader
+import beebslop.cpu.StateWriter
+
 /**
  * The paged ROMs at `&8000-&BFFF`, and the paged ROM select register (ROMSEL,
  * at `&FE30`), which picks one.
@@ -65,6 +68,21 @@ class PagedRoms(val fullDecoding: Boolean = false) {
 
     fun select(value: Int) {
         romsel = value and (if (fullDecoding) 0x8F else 0x0F)
+    }
+
+    /** ROMSEL and the sideways RAM; the ROMs are the host's. */
+    internal fun save(out: StateWriter) {
+        out.int(romsel)
+        for (bank in 0 until BANKS) if (writable[bank]) out.bytes(banks[bank]!!)
+    }
+
+    internal fun restore(input: StateReader) {
+        romsel = input.int(0..0xFF)
+        for (bank in 0 until BANKS) if (writable[bank]) {
+            val saved = input.bytes()
+            require(saved.size == ROM_SIZE) { "The save state is damaged" }
+            saved.copyInto(banks[bank]!!)
+        }
     }
 
     /** An empty socket reads `&FF`, as in MAME. */

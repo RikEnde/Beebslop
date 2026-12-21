@@ -4,6 +4,8 @@
 package beebslop.bbc
 
 import kotlin.math.pow
+import beebslop.cpu.StateReader
+import beebslop.cpu.StateWriter
 
 /**
  * The SN76489A sound generator: three square-wave tones and a noise channel.
@@ -75,6 +77,39 @@ class Sn76489 {
         }
         if (channel < 3 && !isVolume) period[channel] = if (tone[channel] == 0) 0x400 else tone[channel]
         period[3] = if (noise and 3 == 3) period[2] shl 1 else 1 shl (5 + (noise and 3))
+        updateLevel()
+    }
+
+    /** The chip only: samples for the host are not machine state. */
+    internal fun save(out: StateWriter) {
+        out.ints(tone)
+        out.ints(attenuation)
+        out.int(noise)
+        out.int(selected)
+        out.ints(count)
+        out.ints(period)
+        out.ints(output)
+        out.int(shifter)
+        out.int(divider)
+        out.long(writes)
+    }
+
+    internal fun restore(input: StateReader) {
+        fun load(into: IntArray, range: IntRange) {
+            val saved = input.ints()
+            require(saved.size == into.size && saved.all { it in range }) { "The save state is damaged" }
+            saved.copyInto(into)
+        }
+        load(tone, 0..0x3FF)
+        load(attenuation, 0..0x0F)
+        noise = input.int(0..7)
+        selected = input.int(0..7)
+        load(count, Int.MIN_VALUE..0x800)
+        load(period, 0..0x800)
+        load(output, 0..1)
+        shifter = input.int()
+        divider = input.int(0 until DIVIDER)
+        writes = input.long()
         updateLevel()
     }
 

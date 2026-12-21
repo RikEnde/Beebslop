@@ -3,6 +3,9 @@
 
 package beebslop.bbc
 
+import beebslop.cpu.StateReader
+import beebslop.cpu.StateWriter
+
 /**
  * The video ULA's two write-only registers (*Advanced User Guide*, chapter 19):
  * the control register at even addresses in `&FE20-&FE2F`, the palette at odd
@@ -41,6 +44,18 @@ class VideoUla : IoDevice {
     fun physical(logical: Int): Int {
         val entry = palette[logical]
         return if (control and 0x01 != 0 && entry and 0x08 != 0) entry and 0x07 else (entry xor 0x07) and 0x07
+    }
+
+    internal fun save(out: StateWriter) {
+        out.int(control)
+        out.ints(palette)
+    }
+
+    internal fun restore(input: StateReader) {
+        control = input.int(0..0xFF)
+        val saved = input.ints()
+        require(saved.size == palette.size && saved.all { it in 0..0x0F }) { "The save state is damaged" }
+        saved.copyInto(palette)
     }
 
     override fun write(offset: Int, value: Int) {

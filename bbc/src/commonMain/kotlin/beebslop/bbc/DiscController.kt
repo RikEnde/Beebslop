@@ -21,6 +21,9 @@ interface DiscController : IoDevice {
     /** The drive motor is running: the disc light is on. */
     val motorOn: Boolean
 
+    /** A command is using the drive. A save state taken now abandons it, so wait for it to end first. */
+    val commandRunning: Boolean
+
     /** The level on NMI. */
     val interrupt: Boolean
 

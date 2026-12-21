@@ -3,6 +3,9 @@
 
 package beebslop.bbc
 
+import beebslop.cpu.StateReader
+import beebslop.cpu.StateWriter
+
 /**
  * Builds the picture from the 6845's outputs, as a PAL monitor would see it,
  * one character at a time, so palette and register changes during a frame show
@@ -61,6 +64,30 @@ class Video(
     private var displayWasEnabled = false
     private var cursorRemaining = 0
     private var teletextLatch = 0
+
+    /**
+     * Where the picture is up to, and the SAA5050. The picture itself is left
+     * out: it is drawn again within a field of [restore].
+     */
+    internal fun save(out: StateWriter) {
+        out.long(fields)
+        out.long(lineStartTick)
+        out.int(line)
+        out.boolean(displayWasEnabled)
+        out.int(cursorRemaining)
+        out.int(teletextLatch)
+        teletext.save(out)
+    }
+
+    internal fun restore(input: StateReader) {
+        fields = input.long()
+        lineStartTick = input.long()
+        line = input.int(0..Int.MAX_VALUE)
+        displayWasEnabled = input.boolean()
+        cursorRemaining = input.int(0..4)
+        teletextLatch = input.int(-0x80..0x7F)
+        teletext.restore(input)
+    }
 
     override fun horizontalSync() {
         lineStartTick = clock.ticks

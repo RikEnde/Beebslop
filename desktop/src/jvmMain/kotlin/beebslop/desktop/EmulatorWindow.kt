@@ -5,6 +5,7 @@ package beebslop.desktop
 
 import beebslop.bbc.BbcLabels
 import beebslop.bbc.BbcModel
+import beebslop.bbc.BbcSnapshot
 import beebslop.bbc.Disc
 import beebslop.bbc.KeyboardMatrix.Key
 import beebslop.bbc.KeyboardText
@@ -12,9 +13,11 @@ import beebslop.bbc.Tape
 import beebslop.dap.DapServer
 import beebslop.debugger.DebuggerWindow
 import java.awt.BorderLayout
+import java.awt.Desktop
 import java.awt.FileDialog
 import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
+import java.awt.desktop.QuitStrategy
 import java.awt.event.ActionEvent
 import java.awt.event.FocusAdapter
 import java.awt.event.FocusEvent
@@ -59,6 +62,15 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
     private val discNames = arrayOfNulls<String>(2)
     private val writeProtectItems = Array(2) { JCheckBoxMenuItem("Write Protect") }
     @Volatile private var discMotor = false
+
+    /** The machine running now has a disc interface. */
+    private var discInterface = roms.hasDiscs(model)
+
+    /** Save the machine on quitting, to carry on from next time; off after Delete Resume State. */
+    private var saveOnQuit = true
+
+    /** Where Save State As and Load State last looked. */
+    private var stateDirectory: File? = null
     private val debuggerWindow by lazy {
         DebuggerWindow(emulator.debugTarget, "Beebslop Debugger", BbcLabels::forAddress, AppIcon::install)
     }
@@ -68,9 +80,14 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
         frame.addWindowListener(object : WindowAdapter() {
             override fun windowClosed(e: WindowEvent) {
                 emulator.stop()
+                saveResumeState()
                 exitProcess(0)
             }
         })
+        // Quitting from the menu bar or the Dock closes the window, so the discs and the state are saved.
+        if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.APP_QUIT_STRATEGY)) {
+            Desktop.getDesktop().setQuitStrategy(QuitStrategy.CLOSE_ALL_WINDOWS)
+        }
         AppIcon.install(frame)
         frame.jMenuBar = createMenuBar()
         frame.contentPane.add(screen, BorderLayout.CENTER)
@@ -86,6 +103,8 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
         frame.isVisible = true
         screen.requestFocusInWindow()
         for (address in options.breakpoints) emulator.setBreakpoint(address, true)
+        options.state?.let { loadState(it) }
+        if (options.resumes) resumeFrom(StateFile.resumeFile())
         options.tape?.let { insertTape(it) }
         for ((drive, file) in options.discs.withIndex()) if (file != null) insertDisc(drive, file)
         if (options.boot) emulator.pressBreakWith(Key.SHIFT)
@@ -294,6 +313,10 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
                 }
             })
             addSeparator()
+            add(item("Save State As...", null) { saveStateAs() })
+            add(item("Load State...", null) { chooseState() })
+            add(item("Delete Resume State...", null) { deleteResumeState() })
+            addSeparator()
             add(JCheckBoxMenuItem("Sound", options.sound).apply {
                 isEnabled = options.sound
                 addActionListener { emulator.volume = if (isSelected) 1f else 0f }
@@ -312,7 +335,7 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
             add(item("Insert Tape...", shortcut(KeyEvent.VK_O)) { chooseTape() })
             add(item("New Blank Tape", null) {
                 emulator.insertTape(Tape.blank())
-                tapeName = "blank tape"
+                tapeName = BLANK_TAPE
                 updateTitle()
             })
             add(item("Save Tape As...", shortcut(KeyEvent.VK_S)) { saveTape() })
@@ -450,9 +473,6 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
     /** Makes [model] machines; with --no-dfs, the Model B has no disc interface. */
     private fun machineMaker(model: BbcModel): (ByteArray?) -> beebslop.bbc.BbcMachine = { cmos -> roms.newMachine(model, cmos) }
 
-    /** [model] has a disc interface: its own 1770, or the Model B's with DNFS. */
-    private fun hasDiscs(model: BbcModel) = model.has1770 || model == BbcModel.B && roms.hasDfs
-
     /** Switch off and start again as [newModel], with the same tape and discs. */
     private fun changeModel(newModel: BbcModel) {
         if (newModel == model) return
@@ -464,6 +484,7 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
             return
         }
         model = newModel
+        discInterface = roms.hasDiscs(newModel)
         resume()
         emulator.changeMachine(machineMaker(newModel))
         updateDiscMenu()
@@ -471,7 +492,7 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
     }
 
     private fun updateDiscMenu() {
-        val available = hasDiscs(model)
+        val available = discInterface
         discMenu.isEnabled = available
         discMenu.toolTipText = when {
             available -> null
@@ -491,6 +512,144 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
             discNames.withIndex().joinToString("") { (drive, name) -> name?.let { "  [$drive: $it]" } ?: "" } +
             (if (discMotor) "  [DISC]" else "") +
             (if (emulator.paused) "  (paused)" else "")
+    }
+
+    // ---------------------------------------------------------------- save states
+
+    /** The names of the media, so a restored state shows them as they were. */
+    private fun stateNotes(): Map<String, String> = buildMap {
+        tapeName?.let { put(TAPE_NOTE, it) }
+        for (i in 0..1) discNames[i]?.let { put(discNote(i), it) }
+    }
+
+    /** On quitting: saves the machine to carry on from next time. Its discs stay in their files. */
+    private fun saveResumeState() {
+        if (!saveOnQuit) return
+        val file = StateFile.resumeFile()
+        try {
+            StateFile.save(emulator.snapshotAfterStop(stateNotes(), embedDiscs = false), file)
+        } catch (e: Exception) {
+            System.err.println("Couldn't save the state to resume from in ${file.path}: ${e.message ?: e}")
+        }
+    }
+
+    /**
+     * At start: carries on from [file], if there is one and it fits the
+     * options. A state that can't be read is left, to be replaced on quitting.
+     */
+    private fun resumeFrom(file: File) {
+        if (!file.isFile) return
+        val snapshot = try {
+            StateFile.load(file)
+        } catch (e: IOException) {
+            System.err.println("Starting afresh: couldn't resume from ${file.path}: ${e.message ?: e}")
+            return
+        }
+        if (options.modelChosen && snapshot.model != options.model) return
+        if (!options.dfs && snapshot.model == BbcModel.B && snapshot.discInterface) return
+        restoreSnapshot(snapshot, file.name)
+    }
+
+    private fun saveStateAs() {
+        val dialog = FileDialog(frame, "Save State As", FileDialog.SAVE)
+        dialog.directory = (stateDirectory ?: defaultStateDirectory()).path
+        val media = discNames[0]?.takeIf { !it.startsWith("blank ") } ?: tapeName?.takeIf { it != BLANK_TAPE }
+        dialog.file = (media?.substringBeforeLast('.') ?: "beebslop") + ".${StateFile.EXTENSION}"
+        dialog.isVisible = true
+        val name = dialog.file
+        screen.requestFocusInWindow()
+        if (name == null) return
+        stateDirectory = File(dialog.directory)
+        val file = File(dialog.directory, if (name.contains('.')) name else "$name.${StateFile.EXTENSION}")
+        // A named state keeps copies of its discs, so it can be loaded however the disc files change.
+        emulator.snapshot(stateNotes(), embedDiscs = true) { snapshot ->
+            SwingUtilities.invokeLater {
+                try {
+                    StateFile.save(snapshot, file)
+                } catch (e: IOException) {
+                    JOptionPane.showMessageDialog(frame, "Couldn't save ${file.name}:\n${e.message ?: e}", "Save State As", JOptionPane.ERROR_MESSAGE)
+                }
+            }
+        }
+    }
+
+    private fun chooseState() {
+        val dialog = FileDialog(frame, "Load State", FileDialog.LOAD)
+        dialog.directory = (stateDirectory ?: defaultStateDirectory()).path
+        dialog.isVisible = true
+        val name = dialog.file
+        screen.requestFocusInWindow()
+        if (name == null) return
+        stateDirectory = File(dialog.directory)
+        loadState(File(dialog.directory, name))
+    }
+
+    private fun loadState(file: File) {
+        val snapshot = try {
+            StateFile.load(file)
+        } catch (e: IOException) {
+            JOptionPane.showMessageDialog(frame, "Couldn't load ${file.name}:\n${e.message ?: e}", "Load State", JOptionPane.ERROR_MESSAGE)
+            return
+        }
+        restoreSnapshot(snapshot, file.name)
+    }
+
+    /** Swaps the running machine and its media for [snapshot]'s, from the file called [name]. */
+    private fun restoreSnapshot(snapshot: BbcSnapshot, name: String) {
+        try {
+            roms.check(snapshot.model, snapshot.discInterface)
+        } catch (e: IOException) {
+            JOptionPane.showMessageDialog(frame, "Can't carry on from $name on the ${snapshot.model.title}:\n${e.message}", "Load State", JOptionPane.ERROR_MESSAGE)
+            return
+        }
+        val maker: (ByteArray?) -> beebslop.bbc.BbcMachine = { cmos -> roms.newMachine(snapshot.model, cmos, snapshot.discInterface) }
+        emulator.restore(snapshot, maker) { missing, error ->
+            SwingUtilities.invokeLater {
+                if (error != null) {
+                    JOptionPane.showMessageDialog(frame, "Couldn't carry on from $name:\n${error.message ?: error}", "Load State", JOptionPane.ERROR_MESSAGE)
+                    return@invokeLater
+                }
+                model = snapshot.model
+                discInterface = snapshot.discInterface
+                modelItems[model]?.isSelected = true
+                val notes = snapshot.notes
+                tapeName = if (snapshot.tape != null) notes[TAPE_NOTE] ?: "tape" else null
+                for (i in 0..1) {
+                    val inDrive = snapshot.discs[i] != null || notes.containsKey("disc$i.file") && notes["disc$i.file"] !in missing
+                    discNames[i] = if (inDrive) notes[discNote(i)] ?: "disc" else null
+                    writeProtectItems[i].isSelected = inDrive &&
+                        (snapshot.discs[i]?.writeProtected ?: (notes["disc$i.protected"] == "true"))
+                }
+                updateDiscMenu()
+                resume()
+                if (missing.isNotEmpty()) {
+                    JOptionPane.showMessageDialog(
+                        frame,
+                        "These discs couldn't be read, so their drives are empty:\n" + missing.joinToString("\n"),
+                        "Load State",
+                        JOptionPane.WARNING_MESSAGE,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun deleteResumeState() {
+        val answer = JOptionPane.showConfirmDialog(
+            frame,
+            "Beebslop saves the machine when you quit, and carries on from there next time.\n" +
+                "Delete that saved state? Nothing will be saved when you quit this time,\n" +
+                "so Beebslop starts afresh next time. States saved with Save State As stay.",
+            "Delete Resume State",
+            JOptionPane.OK_CANCEL_OPTION,
+        )
+        screen.requestFocusInWindow()
+        if (answer != JOptionPane.OK_OPTION) return
+        saveOnQuit = false
+        val file = StateFile.resumeFile()
+        if (file.exists() && !file.delete()) {
+            JOptionPane.showMessageDialog(frame, "Couldn't delete ${file.path}.", "Delete Resume State", JOptionPane.ERROR_MESSAGE)
+        }
     }
 
     private fun chooseTape() {
@@ -664,5 +823,11 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
             "Keyboard",
             JOptionPane.PLAIN_MESSAGE,
         )
+    }
+
+    private companion object {
+        const val BLANK_TAPE = "blank tape"
+        const val TAPE_NOTE = "tape.name"
+        fun discNote(drive: Int) = "disc$drive.name"
     }
 }
