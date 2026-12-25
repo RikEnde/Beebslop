@@ -6,6 +6,7 @@ package beebslop.desktop
 
 import beebslop.bbc.KeyboardMatrix.Key
 import beebslop.bbc.KeyboardText
+import beebslop.host.NaturalStroke
 import java.awt.event.KeyEvent
 
 /**
@@ -19,7 +20,7 @@ import java.awt.event.KeyEvent
  * from the host layout and punctuation from the physical key.
  *
  * The Natural layout types the character the host produced, through
- * [naturalStroke] and [NaturalKeyboard].
+ * [naturalStroke], [NaturalStroke.forCharacter] and `NaturalKeyboard` in `host`.
  */
 object KeyMapping {
     private val physical: Map<Int, Key> = buildMap {
@@ -60,12 +61,6 @@ object KeyMapping {
 
     fun forKeyCode(keyCode: Int): Key? = physical[keyCode]
 
-    /**
-     * A key press in the Natural layout. A null [shift] follows what the host
-     * is holding; true or false overrides it while the key is down.
-     */
-    data class NaturalStroke(val key: Key, val shift: Boolean? = null, val control: Boolean? = null)
-
     /** The BBC modifier a host key stands for, in the Natural layout. */
     fun naturalModifier(keyCode: Int): Key? = when (keyCode) {
         KeyEvent.VK_SHIFT -> Key.SHIFT
@@ -80,20 +75,15 @@ object KeyMapping {
      */
     fun naturalStroke(keyCode: Int, char: Char, control: Boolean, alt: Boolean): NaturalStroke? {
         physical[keyCode]?.takeIf { keyCode in positionalInNatural }?.let { return NaturalStroke(it) }
-        deadKeys[keyCode]?.let { return symbolStroke(it, alt) }
+        deadKeys[keyCode]?.let { return NaturalStroke.forCharacter(it, alt) }
         // CTRL combines with the key itself, whatever character the host makes.
         if (control && !alt) return byPosition(keyCode)?.let { NaturalStroke(it) }
         // Letters keep the host's SHIFT, so CAPS LOCK works as on the BBC.
         if (char in 'a'..'z' || char in 'A'..'Z') return NaturalStroke(KeyboardText.letter(char))
-        symbolStroke(char, alt)?.let { return it }
+        NaturalStroke.forCharacter(char, alt)?.let { return it }
         // An accented letter is what follows a dead key: type its letter.
         if (keyCode in KeyEvent.VK_A..KeyEvent.VK_Z) return byPosition(keyCode)?.let { NaturalStroke(it) }
         return null
-    }
-
-    private fun symbolStroke(char: Char, alt: Boolean): NaturalStroke? {
-        val stroke = KeyboardText.forCharacter(char, capsLock = true) ?: return null
-        return NaturalStroke(stroke.key, stroke.shift, if (alt) false else null)
     }
 
     /** Letters and digits by position; symbols differ between the keyboards. */

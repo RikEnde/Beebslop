@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Beebslop contributors
 // SPDX-License-Identifier: BSD-3-Clause
 
-package beebslop.desktop
+package beebslop.host
 
 import beebslop.bbc.BbcClock
 import beebslop.bbc.BbcMachine
@@ -144,7 +144,7 @@ class Emulator(
     }
 
     fun naturalModifier(key: Key, down: Boolean) = post { natural.modifier(key, down) }
-    fun naturalKeyDown(hostKey: Int, stroke: KeyMapping.NaturalStroke) = post { natural.keyDown(hostKey, stroke) }
+    fun naturalKeyDown(hostKey: Int, stroke: NaturalStroke) = post { natural.keyDown(hostKey, stroke) }
     fun naturalKeyUp(hostKey: Int) = post { natural.keyUp(hostKey) }
 
     /** BREAK: resets the CPU and user VIA; RAM survives, so BASIC programs can be OLDed. */
@@ -384,6 +384,19 @@ class Emulator(
         synchronized(frameLock) { published.copyInto(destination) }
     }
 
+    /** Runs what [post] queued. One that fails pauses the machine, as an error in the machine does; the rest still run. */
+    private fun runCommands() {
+        while (true) {
+            val command = commands.poll() ?: return
+            try {
+                command(machine)
+            } catch (e: Exception) {
+                paused = true
+                listener.stopped(e)
+            }
+        }
+    }
+
     private fun run() {
         val audio = if (soundEnabled) AudioOutput.open(SAMPLE_RATE, SAMPLE_RATE / 15) else null
         try {
@@ -399,7 +412,7 @@ class Emulator(
         var paceStart = System.nanoTime()
         var paceTicks = 0L
         while (running) {
-            while (true) commands.poll()?.invoke(machine) ?: break
+            runCommands()
             if (audio != null && machine !== soundMachine) {
                 machine.sound.startSampling(SAMPLE_RATE, samples.size)
                 soundMachine = machine

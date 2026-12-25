@@ -89,7 +89,6 @@ class CassetteRomTest {
     private fun boot(test: (BbcMachine, Typist) -> Unit) {
         val os = File(romDirectory, "os.rom")
         val basic = File(romDirectory, "basic.rom")
-        if (!os.isFile || !basic.isFile) return println("Skipping: no ROMs in ${romDirectory.absolutePath}")
         val machine = BbcMachine(os.readBytes(), basic.readBytes())
         machine.runForSeconds(2.0)
         test(machine, Typist())

@@ -4,6 +4,7 @@
 package beebslop.desktop
 
 import beebslop.bbc.Video
+import beebslop.host.Emulator
 import java.awt.Color
 import java.awt.Dimension
 import java.awt.Graphics

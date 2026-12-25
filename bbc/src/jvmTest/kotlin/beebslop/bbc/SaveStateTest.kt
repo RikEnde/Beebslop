@@ -15,8 +15,8 @@ import kotlin.test.assertTrue
  * without the ROMs.
  */
 class SaveStateTest {
-    private fun machine(model: BbcModel, discInterface: Boolean = model != BbcModel.A): BbcMachine? {
-        val roms = ModelRoms.load(model) ?: return null.also { println("Skipping: no ROMs for the ${model.title}") }
+    private fun machine(model: BbcModel, discInterface: Boolean = model != BbcModel.A): BbcMachine {
+        val roms = ModelRoms.load(model)
         val paged = if (discInterface || model.has1770) roms.second else roms.second - 14
         return BbcMachine(model, roms.first, paged, discInterface = discInterface)
     }
@@ -35,7 +35,7 @@ class SaveStateTest {
 
     /** A fresh machine like [original], carried on from [snapshot], as a host would. */
     private fun restored(snapshot: BbcSnapshot): BbcMachine {
-        val copy = machine(snapshot.model, snapshot.discInterface)!!
+        val copy = machine(snapshot.model, snapshot.discInterface)
         copy.serialUla.tape = snapshot.tape
         for (drive in 0..1) copy.fdc?.drives?.get(drive)?.disc = snapshot.discs[drive]
         snapshot.restoreInto(copy)
@@ -52,7 +52,7 @@ class SaveStateTest {
     @Test
     fun everyModelCarriesOnInStepFromADiscSave() {
         for (model in BbcModel.entries) {
-            val original = machine(model) ?: continue
+            val original = machine(model)
             val disc = original.fdc?.let { Disc.blank(1) }
             original.fdc?.drives?.get(0)?.disc = disc
             original.runForSeconds(3.0)
@@ -90,7 +90,7 @@ class SaveStateTest {
 
     @Test
     fun theModelBWith8271CarriesOnMidCommand() {
-        val original = machine(BbcModel.B) ?: return
+        val original = machine(BbcModel.B)
         val disc = Disc.blank(1)
         original.fdc!!.drives[0].disc = disc
         original.runForSeconds(3.0)
@@ -109,7 +109,7 @@ class SaveStateTest {
 
     @Test
     fun aTapeKeepsItsRecordingAndPlace() {
-        val original = machine(BbcModel.B, discInterface = false) ?: return
+        val original = machine(BbcModel.B, discInterface = false)
         val tape = Tape.blank()
         original.serialUla.tape = tape
         original.runForSeconds(3.0)
@@ -128,7 +128,7 @@ class SaveStateTest {
 
     @Test
     fun theMasterKeepsItsCmosRam() {
-        val original = machine(BbcModel.MASTER_128) ?: return
+        val original = machine(BbcModel.MASTER_128)
         original.runForSeconds(3.0)
         original.type("*CONFIGURE MODE 3\n")
         original.runForSeconds(0.5)
@@ -141,7 +141,7 @@ class SaveStateTest {
     @Test
     fun aMachineJustSwitchedOnCarriesOn() {
         for (model in BbcModel.entries) {
-            val original = machine(model) ?: continue
+            val original = machine(model)
             val copy = restored(BbcSnapshot.parse(BbcSnapshot.of(original).toBytes()))
             original.runForSeconds(2.0)
             copy.runForSeconds(2.0)
@@ -151,19 +151,19 @@ class SaveStateTest {
 
     @Test
     fun aStateOnlyFitsItsModelAndDiscInterface() {
-        val b = machine(BbcModel.B) ?: return
+        val b = machine(BbcModel.B)
         b.runForSeconds(0.5)
         val state = b.saveState()
-        val error = assertFailsWith<IllegalArgumentException> { machine(BbcModel.A)!!.restoreState(state) }
+        val error = assertFailsWith<IllegalArgumentException> { machine(BbcModel.A).restoreState(state) }
         assertTrue("Model B" in error.message!!, error.message)
-        val noDiscs = assertFailsWith<IllegalArgumentException> { machine(BbcModel.B, discInterface = false)!!.restoreState(state) }
+        val noDiscs = assertFailsWith<IllegalArgumentException> { machine(BbcModel.B, discInterface = false).restoreState(state) }
         assertTrue("disc interface" in noDiscs.message!!, noDiscs.message)
-        assertFailsWith<IllegalArgumentException> { machine(BbcModel.B)!!.restoreState(state.copyOf(state.size - 1)) }
+        assertFailsWith<IllegalArgumentException> { machine(BbcModel.B).restoreState(state.copyOf(state.size - 1)) }
     }
 
     @Test
     fun damagedOrForeignFilesAreRefused() {
-        val machine = machine(BbcModel.B) ?: return
+        val machine = machine(BbcModel.B)
         val image = BbcSnapshot.of(machine).toBytes()
         assertFailsWith<IllegalArgumentException> { BbcSnapshot.parse(image.copyOf(image.size - 3)) }
         assertFailsWith<IllegalArgumentException> { BbcSnapshot.parse("UEF File!".encodeToByteArray() + ByteArray(20)) }

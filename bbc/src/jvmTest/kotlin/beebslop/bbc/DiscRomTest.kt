@@ -146,7 +146,6 @@ class DiscRomTest {
         val os = File(romDirectory, "os.rom")
         val basic = File(romDirectory, "basic.rom")
         val dfs = File(romDirectory, "dnfs.rom")
-        if (!os.isFile || !basic.isFile || !dfs.isFile) return println("Skipping: no ROMs in ${romDirectory.absolutePath}")
         val machine = BbcMachine(os.readBytes(), basic.readBytes(), dfs.readBytes())
         machine.fdc!!.drives[0].disc = drive0
         machine.fdc.drives[1].disc = drive1

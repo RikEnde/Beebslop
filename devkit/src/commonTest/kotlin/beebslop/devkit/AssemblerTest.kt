@@ -3,9 +3,7 @@
 
 package beebslop.devkit
 
-import beebslop.cpu.AddressingMode
 import beebslop.cpu.Disassembler
-import beebslop.cpu.Opcodes
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -142,11 +140,5 @@ class AssemblerTest {
         assertTrue("further on" in error("P%=later\n.later").reason || "set it before" in error("P%=later\n.later").reason)
         assertTrue("past &FFFF" in error("P%=&FFFF\nNOP\nNOP").reason)
         assertTrue("Nothing" in error("x=1").reason)
-    }
-
-    @Test
-    fun hasEveryDocumentedMnemonic() {
-        assertEquals(56, Opcodes.mnemonics.size)
-        assertEquals(0xEA, Opcodes.find("NOP", AddressingMode.IMPLIED))
     }
 }

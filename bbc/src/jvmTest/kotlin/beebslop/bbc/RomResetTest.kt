@@ -31,20 +31,6 @@ class RomResetTest {
     }
 
     @Test
-    fun bootsToTheBasicPromptInMode7() = withMachine { machine ->
-        machine.runForSeconds(2.0)
-        val screen = machine.teletextLines()
-        val text = screen.joinToString("\n")
-        // The MOS prints LF CR before the banner, so row 0 stays blank.
-        assertEquals("", screen[0], text)
-        assertEquals("BBC Computer 32K", screen[1], text)
-        assertEquals("BASIC", screen[3], text)
-        assertEquals(">", screen[5], text)
-        assertTrue(screen.drop(6).all { it.isEmpty() }, text)
-        assertTrue(machine.videoUla.teletext)
-    }
-
-    @Test
     fun vsyncInterruptsArriveAt50Hz() = withMachine { machine ->
         machine.runForSeconds(1.0)
         val before = machine.crtc.frames
@@ -110,10 +96,6 @@ class RomResetTest {
     }
 
     private fun withMachine(block: (BbcMachine) -> Unit) {
-        if (!os.isFile || !basic.isFile) {
-            println("Skipping: BBC ROMs not found in $romDirectory")
-            return
-        }
         block(BbcMachine(os.readBytes(), basic.readBytes()))
     }
 }

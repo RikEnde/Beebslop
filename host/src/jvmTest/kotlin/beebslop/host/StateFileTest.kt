@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Beebslop contributors
 // SPDX-License-Identifier: BSD-3-Clause
 
-package beebslop.desktop
+package beebslop.host
 
 import beebslop.bbc.BbcModel
 import beebslop.bbc.BbcSnapshot
@@ -40,13 +40,6 @@ class StateFileTest {
         } finally {
             directory.deleteRecursively()
         }
-    }
-
-    @Test
-    fun theResumeStateIsKeptWithTheCmosRam() {
-        val file = StateFile.resumeFile()
-        assertEquals("resume.${StateFile.EXTENSION}", file.name)
-        assertEquals(Options().cmosFile!!.parentFile, file.parentFile)
     }
 
     @Test

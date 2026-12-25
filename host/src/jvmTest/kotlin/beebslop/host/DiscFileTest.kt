@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Beebslop contributors
 // SPDX-License-Identifier: BSD-3-Clause
 
-package beebslop.desktop
+package beebslop.host
 
 import beebslop.bbc.BbcMachine
 import beebslop.bbc.Disc
@@ -62,7 +62,6 @@ class DiscFileTest {
         val os = File(romDirectory, "os.rom")
         val basic = File(romDirectory, "basic.rom")
         val dfs = File(romDirectory, "dnfs.rom")
-        if (!os.isFile || !basic.isFile || !dfs.isFile) return println("Skipping: no ROMs in ${romDirectory.absolutePath}")
         val file = File(dir, "saved.ssd")
         DiscFile.save(Disc.blank(1), file)
         val before = file.readBytes()

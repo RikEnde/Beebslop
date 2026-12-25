@@ -122,10 +122,6 @@ class ModelRomTest {
 
     private fun withMachine(model: BbcModel, block: (BbcMachine) -> Unit) {
         val roms = ModelRoms.load(model)
-        if (roms == null) {
-            println("Skipping: ROMs for the ${model.title} not found in ${ModelRoms.directory}")
-            return
-        }
         block(BbcMachine(model, roms.first, roms.second, cmos = null))
     }
 }
@@ -134,23 +130,19 @@ class ModelRomTest {
 object ModelRoms {
     val directory = File(System.getProperty("beebslop.romDirectory") ?: "roms")
 
-    fun load(model: BbcModel): Pair<ByteArray, Map<Int, ByteArray>>? {
-        fun file(name: String) = File(directory, name).takeIf { it.isFile }?.readBytes()
+    /** Fails with the missing file's name if any of the model's ROMs is missing. */
+    fun load(model: BbcModel): Pair<ByteArray, Map<Int, ByteArray>> {
+        fun file(name: String) = File(directory, name).readBytes()
         return when (model) {
-            BbcModel.A -> (file("os.rom") ?: return null) to mapOf(15 to (file("basic.rom") ?: return null))
-            BbcModel.B -> (file("os.rom") ?: return null) to buildMap {
-                put(15, file("basic.rom") ?: return null)
-                file("dnfs.rom")?.let { put(14, it) }
-            }
-            BbcModel.B_PLUS_64, BbcModel.B_PLUS_128 -> (file("bplus/os.rom") ?: return null) to mapOf(
-                15 to (file("basic.rom") ?: return null),
-                14 to (file("bplus/dfs.rom") ?: return null),
+            BbcModel.A -> file("os.rom") to mapOf(15 to file("basic.rom"))
+            BbcModel.B -> file("os.rom") to mapOf(15 to file("basic.rom"), 14 to file("dnfs.rom"))
+            BbcModel.B_PLUS_64, BbcModel.B_PLUS_128 -> file("bplus/os.rom") to mapOf(
+                15 to file("basic.rom"),
+                14 to file("bplus/dfs.rom"),
             )
-            BbcModel.MASTER_128 -> (file("master/mos.rom") ?: return null) to buildMap {
-                for ((bank, name) in listOf(9 to "dfs", 10 to "viewsht", 11 to "edit", 12 to "basic4", 13 to "adfs", 14 to "view", 15 to "terminal")) {
-                    put(bank, file("master/$name.rom") ?: return null)
-                }
-            }
+            BbcModel.MASTER_128 -> file("master/mos.rom") to
+                listOf(9 to "dfs", 10 to "viewsht", 11 to "edit", 12 to "basic4", 13 to "adfs", 14 to "view", 15 to "terminal")
+                    .associate { (bank, name) -> bank to file("master/$name.rom") }
         }
     }
 }

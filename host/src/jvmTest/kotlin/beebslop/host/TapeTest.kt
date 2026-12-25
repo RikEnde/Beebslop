@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Beebslop contributors
 // SPDX-License-Identifier: BSD-3-Clause
 
-package beebslop.desktop
+package beebslop.host
 
 import beebslop.bbc.BbcClock
 import beebslop.bbc.BbcMachine
@@ -41,7 +41,6 @@ class TapeTest {
 
     @Test
     fun fastLoadingRunsFasterThanRealTime() {
-        if (!os.isFile || !basic.isFile) return println("Skipping: no ROMs in ${romDirectory.absolutePath}")
         val tape = savedProgram()
         val motorOn = CountDownLatch(1)
         val motorOff = CountDownLatch(1)
