@@ -249,16 +249,7 @@ class Cpu6502Test {
         assertEquals(0xA8, cpu.status)
     }
 
-    @Test fun strictModeRejectsUndocumentedOpcodeAfterItsFetch() {
-        cpu.rejectUndocumentedOpcodes = true
-        start(0xA7, 0x10)
-        val failure = assertFailsWith<UndocumentedOpcodeException> { cpu.step() }
-        assertEquals(0xA7, failure.opcode)
-        assertEquals(0x2000, failure.address)
-        assertEquals(1L, cpu.totalCycles)
-    }
-
-    @Test fun undocumentedOpcodesRunByDefault() {
+    @Test fun undocumentedOpcodesRun() {
         bus.memory[0x10] = 0x81
         start(0xA7, 0x10) // LAX $10
         assertEquals(3, cpu.step())

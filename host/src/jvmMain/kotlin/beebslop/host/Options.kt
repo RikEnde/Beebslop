@@ -30,7 +30,8 @@ const val USAGE = """Usage: beebslop [options]
   --tape FILE         Put a UEF cassette image in the recorder; a BASIC (.bas) or
                       assembler (.asm) source is built onto a tape first
   --run FILE          Put FILE in the recorder as --tape does, load and run its
-                      program, with fast loading on
+                      program, with fast loading on. Both also take machine code
+                      with its load address in hex, as in hello.bin@1900
   --disc FILE         Put an SSD or DSD disc image in drive 0
   --disc1 FILE        Put an SSD or DSD disc image in drive 1
   --boot              Press SHIFT+BREAK at power-on, to boot the disc in drive 0

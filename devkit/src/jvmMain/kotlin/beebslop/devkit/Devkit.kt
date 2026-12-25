@@ -14,7 +14,7 @@ class Program(val file: CassetteFile, val assembly: Assembly? = null) {
     val symbols: Map<String, Int> get() = assembly?.symbols ?: emptyMap()
 }
 
-/** Builds source files from disk: `.bas` for BBC BASIC, `.asm` for the assembler. */
+/** Builds source files from disk: `.bas` for BBC BASIC, `.asm` for the assembler. `code.bin@1900` is machine code, to load at &1900. */
 object Devkit {
     val SOURCE_EXTENSIONS = setOf("bas", "asm")
 
@@ -26,6 +26,7 @@ object Devkit {
      * @throws BuildError if it can't be built.
      */
     fun build(source: File, name: String = tapeName(source), exec: String? = null): Program {
+        if (isBinary(source)) return binary(source, name, exec)
         val text = try {
             source.readText()
         } catch (e: java.io.IOException) {
@@ -52,6 +53,26 @@ object Devkit {
         }
     }
 
+    /** True if [build] takes [file]: a `.bas` or `.asm` source, or a `.bin`. */
+    fun canBuild(file: File): Boolean = file.extension.lowercase() in SOURCE_EXTENSIONS || isBinary(file)
+
+    private fun isBinary(file: File) = file.extension.substringBefore('@').equals("bin", ignoreCase = true)
+
+    /** Machine code from another assembler or compiler. The file holds only the code, so its name is given with the load address. */
+    private fun binary(source: File, name: String, exec: String?): Program {
+        val load = hexAddress(source.extension.substringAfter('@', ""))
+            ?: throw BuildError("${source.name}: a .bin needs its load address in hex, as in ${source.nameWithoutExtension}.bin@1900")
+        val start = if (exec == null) load else hexAddress(exec) ?: throw BuildError("--exec $exec: not a hex address")
+        val file = File(source.path.substringBeforeLast('@'))
+        try {
+            return Program(CassetteFile(name, load, start, file.readBytes()))
+        } catch (e: java.io.IOException) {
+            throw BuildError("Can't read ${file.path}: ${e.message}")
+        } catch (e: IllegalArgumentException) {
+            throw BuildError("${file.path}: ${e.message}")
+        }
+    }
+
     /** The name [source] gets on tape: its file name, without the extension, cut to 10 characters. */
     fun tapeName(source: File): String = source.nameWithoutExtension.take(CassetteFile.MAX_NAME_LENGTH)
 
@@ -66,7 +87,8 @@ object Devkit {
 const val DEVKIT_USAGE = """Usage: devkit [options] SOURCE...
 Builds BBC BASIC (.bas) and 6502 assembler (.asm) sources into a UEF tape,
 one file on tape for each source, in order. Each is named on tape after its
-source file, cut to 10 characters: hello.bas is hello.
+source file, cut to 10 characters: hello.bas is hello. Machine code from
+another tool goes on tape as it is: code.bin@1900 loads at &1900.
   -o FILE         The tape to write (default: the first source's name, .uef)
   --name NAME     The name on tape, up to 10 characters (one source only)
   --exec ADDR     Where machine code starts: a label or hex address (one source

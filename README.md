@@ -299,6 +299,14 @@ Loading on and types the commands that load and run it: `*TAPE`, then
 Insert Tape and `--tape` take sources too. Mistakes are reported with the file
 and line, as in `programs/greeting.asm:14: No such label or constant: mesage`.
 
+Machine code from another assembler or compiler runs the same way. A `.bin` file
+holds only the code, so give the address it was built for, in hex. The code
+starts at its first byte:
+
+```sh
+./run.sh --run hello.bin@1900
+```
+
 To make UEF tapes to keep, or to load on another emulator or a real BBC Micro
 through its cassette port, build them with the `devkit` command:
 
@@ -411,8 +419,7 @@ The production code is in `cpu/src/commonMain/kotlin/beebslop/cpu`.
 - `MemoryBus.kt`: the boundary between the CPU and the machine.
 - `CpuState.kt`: validated register values for inspection and initialization.
 - `StatusFlag.kt`: named processor-status bits.
-- `Instruction.kt`: instruction and addressing-mode names, and the
-  `UndocumentedOpcodeException` thrown in strict mode.
+- `Instruction.kt`: instruction and addressing-mode names.
 - `InstructionSet.kt`: explicit lookup table for all 256 opcodes, with the 105
   undocumented ones in a separate, marked section.
 - `StateData.kt`: `StateWriter` and `StateReader`, which write and read the
@@ -527,10 +534,6 @@ They run as on a real NMOS 6502, because some BBC Micro software uses them:
 - JAM (12 opcodes) halts the CPU: `halted` becomes true, IRQ and NMI are ignored,
   and each `step()` performs one idle read of `$FFFF` so machine time continues.
   `reset()` restarts it. The desktop app pauses and reports a JAM.
-
-Set `rejectUndocumentedOpcodes = true` for a strict mode that throws
-`UndocumentedOpcodeException` after the opcode fetch instead. This helps catch a
-program, or an emulator bug, that has jumped into data.
 
 Hardware power-on register values
 are undefined; the core starts deterministically with zeroed A/X/Y/PC/SP and I
