@@ -38,6 +38,18 @@ class DevkitCommandTest {
     }
 
     @Test
+    fun takesMachineCodeWithItsLoadAddress() {
+        val code = source("code.bin", "\u0001`")
+        val file = Devkit.build(File("${code.path}@1900")).file
+        assertEquals(listOf("code", 0x1900, 0x1900, listOf<Byte>(1, 0x60)), listOf(file.name, file.load, file.exec, file.data.toList()))
+        assertEquals(0x1901, Devkit.build(File("${code.path}@1900"), exec = "1901").file.exec)
+        for (bad in listOf("", "@", "@start", "@FFFF")) {
+            assertFailsWith<BuildError>(bad) { Devkit.build(File(code.path + bad)) }
+        }
+        assertFailsWith<BuildError> { Devkit.build(File(directory, "missing.bin@1900")) }
+    }
+
+    @Test
     fun buildsAWholeDirectory() {
         source("one.bas", "PRINT 1\n")
         source("two.asm", "P%=&2000\nRTS\n")

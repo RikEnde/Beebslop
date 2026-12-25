@@ -81,6 +81,13 @@ class DevkitOnMachineTest {
     }
 
     @Test
+    fun runsMachineCodeFromABinary() {
+        val file = source("bin", "").apply { writeBytes(Assembler.assemble("P%=&1900\nLDA #42\nSTA &70\nRTS\n").code) }
+        val machine = runHeadless(roms, Options(screenshotFrames = 700, run = File("${file.path}@1900"))).machine
+        assertEquals(42, machine.bus.peek(0x70))
+    }
+
+    @Test
     fun runGoesAloneAndReportsBadSources() {
         val file = source("bas", "PRINT\n")
         assertEquals(file, Options.parse(arrayOf("--run", file.path)).run)
