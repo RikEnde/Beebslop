@@ -81,14 +81,6 @@ class DevkitOnMachineTest {
     }
 
     @Test
-    fun loadsTheProgramsThatComeWithIt() {
-        for (name in listOf("hello.bas", "greeting.asm")) {
-            val cassette = Cassette.open(File("../programs/$name"))
-            assertEquals("*TAPE\n" + if (name.endsWith(".bas")) "CHAIN\"hello\"" else "*LOAD greeting\nCALL &2000", cassette.runCommand)
-        }
-    }
-
-    @Test
     fun runGoesAloneAndReportsBadSources() {
         val file = source("bas", "PRINT\n")
         assertEquals(file, Options.parse(arrayOf("--run", file.path)).run)

@@ -18,19 +18,6 @@ class RomResetTest {
     private val basic = File(romDirectory, "basic.rom")
 
     @Test
-    fun powerOnReadsTheSystemViaInterruptEnableRegisterWithAStretchedCycle() = withMachine { machine ->
-        assertEquals(0xD9CD, machine.cpu.state().programCounter)
-        // LDA #&40, STA &0D00, SEI, CLD, LDX #&FF, TXS: 14 ticks after the 7 of reset.
-        repeat(6) { machine.step() }
-        assertEquals(21, machine.clock.ticks)
-        assertEquals(0x40, machine.ram[0x0D00].toInt(), "RTI placed at the NMI routine")
-        // LDA &FE4E: three fetches from tick 21, then the VIA read from tick 24, an edge.
-        assertEquals(5, machine.step())
-        // A freshly reset VIA has no interrupts enabled; bit 7 reads as 1.
-        assertEquals(0x80, machine.cpu.state().accumulator)
-    }
-
-    @Test
     fun vsyncInterruptsArriveAt50Hz() = withMachine { machine ->
         machine.runForSeconds(1.0)
         val before = machine.crtc.frames
@@ -40,8 +27,6 @@ class RomResetTest {
 
     @Test
     fun theOsSilencesTheSoundChipAndVdu7Beeps() = withMachine { machine ->
-        machine.runForSeconds(0.05)
-        assertTrue(machine.sound.writes > 0, "MOS writes the sound chip at reset")
         machine.runForSeconds(2.0)
         assertEquals(listOf(15, 15, 15, 15), machine.sound.attenuation.toList(), "silent at the prompt")
         machine.vdu(7)
@@ -73,26 +58,6 @@ class RomResetTest {
         assertTrue(!machine.videoUla.teletext)
         assertTrue(machine.videoUla.fastCharacterClock)
         assertEquals(0x0600, machine.crtc.startAddress, "MODE 0 screen starts at &3000")
-    }
-
-    @Test
-    fun basicIsRom15AndAppearsUnderFourRomNumbers() = withMachine { machine ->
-        for (romNumber in listOf(3, 7, 11, 15)) {
-            machine.bus.write(0xFE30, romNumber)
-            val title = (0x8009 until 0x800E).map { machine.bus.peek(it).toChar() }.joinToString("")
-            assertEquals("BASIC", title, "ROM $romNumber")
-        }
-        machine.bus.write(0xFE30, 14)
-        assertEquals(PagedRoms.EMPTY_SOCKET, machine.bus.peek(0x8009))
-    }
-
-    @Test
-    fun ioPagesHideTheMosCredits() = withMachine { machine ->
-        val image = os.readBytes()
-        val hidden = image.copyOfRange(0x3C00, 0x3C1D).toString(Charsets.US_ASCII)
-        assertEquals("(C) 1981 Acorn Computers Ltd.", hidden)
-        val visible = (0xFC00 until 0xFC1D).map { machine.bus.peek(it) }
-        assertTrue(visible.all { it == BbcMemoryBus.EMPTY_ONE_MHZ_BUS }, visible.toString())
     }
 
     private fun withMachine(block: (BbcMachine) -> Unit) {

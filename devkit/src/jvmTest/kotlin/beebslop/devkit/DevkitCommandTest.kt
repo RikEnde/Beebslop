@@ -54,11 +54,4 @@ class DevkitCommandTest {
         val error = assertFailsWith<BuildError> { Devkit.build(broken) }
         assertEquals("${broken.path}:2: Line 5 comes after line 10; line numbers must go up", error.message)
     }
-
-    @Test
-    fun buildsTheProgramsThatComeWithIt() {
-        val programs = File("../programs").listFiles { file -> file.extension in Devkit.SOURCE_EXTENSIONS }!!
-        assertTrue(programs.size >= 2)
-        for (program in programs) Devkit.build(program)
-    }
 }

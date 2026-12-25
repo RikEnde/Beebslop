@@ -10,9 +10,7 @@ import kotlin.test.assertTrue
 
 /**
  * Boots each model's own ROMs from roms/: MOS 1.20 on the A, MOS 2.00 and
- * DFS 2.26 on the B+, and the MOS 3.20 set on the Master. Pictures go to
- * bbc/build/test-frames/. The tests skip, with a message, if the images are
- * missing.
+ * DFS 2.26 on the B+, and the MOS 3.20 set on the Master.
  */
 class ModelRomTest {
     @Test
@@ -55,7 +53,6 @@ class ModelRomTest {
     fun bPlus64BootsToBasic() = withMachine(BbcModel.B_PLUS_64) { machine ->
         machine.runForSeconds(2.5)
         val text = machine.teletextLines().joinToString("\n")
-        machine.savePicture(File("build/test-frames/b-plus-64.png"))
         assertTrue("Acorn OS 64K" in text, text)
         assertTrue("Acorn 1770 DFS" in text, text)
         assertTrue("\n>" in text, text)
@@ -65,7 +62,6 @@ class ModelRomTest {
     fun bPlus128BootsToBasic() = withMachine(BbcModel.B_PLUS_128) { machine ->
         machine.runForSeconds(2.5)
         val text = machine.teletextLines().joinToString("\n")
-        machine.savePicture(File("build/test-frames/b-plus-128.png"))
         assertTrue("Acorn OS 128K" in text, text)
         assertTrue("\n>" in text, text)
         // Sideways RAM in banks 0, 1, 12 and 13 takes writes; the ROMs don't.
@@ -95,7 +91,6 @@ class ModelRomTest {
     fun master128BootsToBasic() = withMachine(BbcModel.MASTER_128) { machine ->
         machine.runForSeconds(3.0)
         val text = machine.teletextLines().joinToString("\n")
-        machine.savePicture(File("build/test-frames/master-128.png"))
         assertTrue("Acorn MOS" in text, text)
         assertTrue("Acorn 1770 DFS" in text, text)
         assertTrue("BASIC" in text, text)
@@ -114,7 +109,6 @@ class ModelRomTest {
         }
         machine.runForSeconds(0.5)
         val text = machine.teletextLines().joinToString("\n")
-        machine.savePicture(File("build/test-frames/master-128-time.png"))
         // MOS 3.20 puts 19 before the clock's two-digit year, as on a real Master.
         assertTrue("Tue,08 Dec 1926.12:34:56" in text, text)
         assertTrue("FFFF" in text, text)

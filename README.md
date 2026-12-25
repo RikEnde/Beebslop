@@ -843,22 +843,19 @@ marked `CC0-1.0 AND LicenseRef-CDPA-s55`; see
   writing and write protection, formatting a track and reading its IDs, side
   select, and unloading the head after the idle count.
 
-`jvmTest` uses the real ROMs. It runs MOS 1.20 from its reset vector to its first
-I/O access, and checks that it reads the system VIA's interrupt enable register
-with a stretched cycle and gets `&80`. The tests also check that vertical sync
-runs at 50 Hz, and that BREAK is a warm start. On BREAK the MOS prints "BBC Computer" without the memory size, because the size
-and its beep come from separate strings that it prints only at power-on. Fitting
-start-up links 6-8 boots in MODE 0. BASIC is found in ROM 15 and its three
-aliases, and the I/O pages hide the MOS bytes beneath them. MOS silences the
-sound chip at reset, and VDU 7 sounds a tone that stops again.
+`jvmTest` uses the real ROMs. It checks that vertical sync runs at 50 Hz, and that
+BREAK is a warm start. On BREAK the MOS prints "BBC Computer" without the memory
+size, because the size and its beep come from separate strings that it prints only
+at power-on. Fitting start-up links 6-8 boots in MODE 0. MOS silences the sound
+chip at reset, and VDU 7 sounds a tone that stops again.
 
 The cassette tests `SAVE` a BASIC program to a blank tape: MOS starts the motor
 and asks for RECORD, then writes about 11 s of tape. The tape goes through a UEF
 image and back, then `LOAD` on a fresh machine reads it at 1200 baud and `LIST`
 shows the program. A tape with one cell flipped near the end of the block gives
 `Data?`. `TapeLoadTest` loads INTRO from both Welcome cassettes in `tapes/` and
-compares RAM with the file on the tape. On the desktop, Fast Loading loads the same tape at more than 3 times
-real time.
+compares RAM with the file on the tape. In `host`, Fast Loading loads a program,
+and hurries only while the tape plays or records.
 
 The disc tests run DFS 1.20 from `dnfs.rom`. It boots with `Acorn DFS` and
 PAGE at `&1900`; `*CAT` lists the Welcome disc, and SHIFT+BREAK boots it to its
@@ -1035,7 +1032,7 @@ that save states write and read back and which options start afresh.
 - `AppIcon.kt`: the owl used as the window and Dock icon, drawn in code.
   `IconExport.kt` writes it out for `jpackage`.
 
-`desktop` tests check the key mappings and that the icon renders.
+`desktop` tests check the key mappings.
 
 ## License
 

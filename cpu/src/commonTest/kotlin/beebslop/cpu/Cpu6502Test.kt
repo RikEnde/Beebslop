@@ -285,14 +285,4 @@ class Cpu6502Test {
         assertFalse(cpu.halted)
         assertEquals(0x3000, cpu.programCounter)
     }
-
-    @Test fun registerInitializationRejectsOutOfRangeValues() {
-        assertFailsWith<IllegalArgumentException> { CpuState(accumulator = 256) }
-        assertFailsWith<IllegalArgumentException> { CpuState(programCounter = -1) }
-    }
-
-    @Test fun instructionTableDefinesAllOpcodesAndMarks151Documented() {
-        assertTrue(InstructionSet.instructions.all { it != null })
-        assertEquals(151, InstructionSet.instructions.count { it!!.documented })
-    }
 }

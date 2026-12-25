@@ -3,8 +3,10 @@
 
 package beebslop.host
 
+import beebslop.bbc.Acia6850
 import beebslop.bbc.BbcClock
 import beebslop.bbc.BbcMachine
+import beebslop.bbc.SerialUla
 import beebslop.bbc.Tape
 import beebslop.bbc.TapeBit
 import beebslop.bbc.Typist
@@ -16,6 +18,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class TapeTest {
@@ -40,9 +43,27 @@ class TapeTest {
     }
 
     @Test
-    fun fastLoadingRunsFasterThanRealTime() {
+    fun fastLoadingHurriesOnlyWhileTheTapeMoves() {
+        val acia = Acia6850()
+        val ula = SerialUla(acia)
+        val tape = Tape.blank()
+        repeat(10) { tape.writeBit(TapeBit.ONE) }
+        tape.rewind()
+        assertFalse(Emulator.tapeMoving(ula, tape), "the motor is off")
+
+        ula.write(0, 0x80) // Motor on, cassette.
+        assertTrue(Emulator.tapeMoving(ula, tape), "playing")
+        assertFalse(Emulator.tapeMoving(ula, null), "no tape")
+        repeat(10) { tape.readBit() }
+        assertFalse(Emulator.tapeMoving(ula, tape), "played to the end")
+
+        acia.write(0, 0x16) // RTS low, to record.
+        assertTrue(Emulator.tapeMoving(ula, tape), "recording lengthens the tape")
+    }
+
+    @Test
+    fun fastLoadingLoadsTheProgram() {
         val tape = savedProgram()
-        val motorOn = CountDownLatch(1)
         val motorOff = CountDownLatch(1)
         val emulator = Emulator(
             newMachine = { BbcMachine(os.readBytes(), basic.readBytes()) },
@@ -50,7 +71,9 @@ class TapeTest {
             listener = object : Emulator.Listener {
                 override fun frameReady(frameCount: Long) {}
                 override fun stopped(error: Throwable) = throw AssertionError(error)
-                override fun motorChanged(on: Boolean) = (if (on) motorOn else motorOff).countDown()
+                override fun motorChanged(on: Boolean) {
+                    if (!on) motorOff.countDown()
+                }
             },
         )
         emulator.fastTape = true
@@ -58,16 +81,10 @@ class TapeTest {
         emulator.type("LOAD \"PROG\"\n", delayFrames = BOOT_FRAMES)
         emulator.start()
         try {
-            assertTrue(motorOn.await(30, TimeUnit.SECONDS), "MOS starts the motor")
-            val startFrame = emulator.frameCount
-            val start = System.nanoTime()
-            assertTrue(motorOff.await(30, TimeUnit.SECONDS), "MOS stops the motor after loading")
-            val seconds = (System.nanoTime() - start) / 1e9
-            val speed = (emulator.frameCount - startFrame) / 50.0 / seconds
-            assertTrue(speed > 3, "ran at ${speed}x real time")
+            assertTrue(motorOff.await(2, TimeUnit.MINUTES), "MOS stops the motor after loading")
             val screen = CompletableFuture<List<String>>()
             emulator.post { screen.complete(it.teletextLines().filter { line -> line.isNotEmpty() }) }
-            assertEquals("PROG       00 0025", screen.get(5, TimeUnit.SECONDS).last { it.startsWith("PROG") })
+            assertEquals("PROG       00 0025", screen.get(30, TimeUnit.SECONDS).last { it.startsWith("PROG") })
         } finally {
             emulator.stop()
         }

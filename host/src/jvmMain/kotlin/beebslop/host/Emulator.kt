@@ -9,6 +9,7 @@ import beebslop.bbc.BbcSnapshot
 import beebslop.bbc.Disc
 import beebslop.bbc.KeyboardMatrix.Key
 import beebslop.bbc.KeyboardText
+import beebslop.bbc.SerialUla
 import beebslop.bbc.Tape
 import beebslop.bbc.Typist
 import beebslop.bbc.Video
@@ -438,7 +439,7 @@ class Emulator(
                 listener.stopped(e)
                 continue
             }
-            if (fastTape && tapeMoving()) {
+            if (fastTape && tapeMoving(machine.serialUla, tape)) {
                 soundMachine?.sound?.drainSamples(samples)
                 audio?.rest()
                 paceStart = System.nanoTime()
@@ -459,13 +460,6 @@ class Emulator(
                 paceTicks = 0
             }
         }
-    }
-
-    /** The motor runs with a tape to play or record; past the end there's nothing to hurry to. */
-    private fun tapeMoving(): Boolean {
-        val ula = machine.serialUla
-        val cassette = tape ?: return false
-        return ula.motorOn && (ula.recording || !cassette.atEnd)
     }
 
     /**
@@ -536,6 +530,10 @@ class Emulator(
 
     companion object {
         const val SAMPLE_RATE = 48_000
+
+        /** The motor runs with a tape to play or record; past the end there's nothing to hurry to. */
+        internal fun tapeMoving(ula: SerialUla, tape: Tape?): Boolean =
+            tape != null && ula.motorOn && (ula.recording || !tape.atEnd)
 
         private fun discFileNote(drive: Int) = "disc$drive.file"
         private fun discProtectedNote(drive: Int) = "disc$drive.protected"
