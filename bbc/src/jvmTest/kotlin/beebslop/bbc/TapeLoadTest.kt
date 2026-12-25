@@ -30,7 +30,6 @@ class TapeLoadTest {
     private fun assertLoads(tapeName: String, program: String) {
         val os = File(romDirectory, "os.rom")
         val basic = File(romDirectory, "basic.rom")
-        if (!os.isFile || !basic.isFile) return println("Skipping: no ROMs in ${romDirectory.absolutePath}")
         val image = GZIPInputStream(File(tapeDirectory, tapeName).inputStream()).use { it.readBytes() }
         val expected = fileFromTape(image, program)
 

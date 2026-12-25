@@ -5,7 +5,21 @@ Model A, Model B, B+64, B+128 and Master 128. By default it is a Model B with
 Acorn's disc interface. It is built the same way as its sibling
 [Elkslop](https://github.com/RikEnde/elkslop), an Acorn Electron emulator: a
 platform-free emulation core, a Swing desktop front end, and headless tests that
-run the real ROMs.
+run the real ROMs. It has seven modules:
+
+- `cpu`: a standalone 6502 and 65C12, all 256 opcodes, with a disassembler and
+  the core of a debugger.
+- `bbc`: the chips, memory map and machine clock of each model, and a headless
+  `BbcMachine` that boots the real ROMs.
+- `debugger`: a Swing debugger window for any machine built on `cpu`.
+- `dap`: a Debug Adapter Protocol server, so editors can debug programs on any
+  machine the `debugger` can.
+- `devkit`: cross-development: a BBC BASIC tokeniser, a 6502 assembler in the
+  syntax of BASIC's inline assembler, and a writer for UEF tapes.
+- `host`: runs a BBC Micro in real time without a window: the emulation thread,
+  sound, typing, tape, disc and state files, the options and headless runs.
+- `desktop`: the window (Swing) around `host`, with menus, the keyboard and the
+  debugger.
 
 ## Run it
 
@@ -373,9 +387,10 @@ The emulation core lives in `commonMain` source sets and depends only on the
 common Kotlin standard library. It declares JVM and Kotlin/Native macOS, Linux and
 Windows targets. Loading test fixtures and ROM files lives in `jvmTest`. Only the
 JVM tests have been run so far. The `desktop` front end and the `debugger` window
-are JVM-only, because they use Swing, and so is the `dap` server, for its sockets. The `devkit` is a host tool: its tokeniser,
-assembler and tape writer are common Kotlin, but it declares only a JVM target,
-where its command line reads and writes files.
+are JVM-only, because they use Swing, and so is the `dap` server, for its sockets.
+`host` and `devkit` keep what they can in common Kotlin (the Natural keyboard
+layout and the sound fade; the tokeniser, assembler and tape writer), but
+declare only a JVM target, for files, threads and `javax.sound`.
 
 ## Build and test
 
@@ -383,10 +398,11 @@ Use a JDK 17 or newer. The Gradle wrapper pins Gradle 9.7.0 and verifies its
 archive checksum; Kotlin is pinned to 2.4.21.
 
 ```sh
-./gradlew :cpu:jvmTest :bbc:jvmTest :debugger:jvmTest :devkit:jvmTest :dap:jvmTest :desktop:jvmTest
+./gradlew :cpu:jvmTest :bbc:jvmTest :debugger:jvmTest :devkit:jvmTest :dap:jvmTest :host:jvmTest :desktop:jvmTest
 ```
 
-Tests use checked-in fixtures, ROMs and tapes; they download nothing.
+Tests use checked-in fixtures, ROMs, tapes and discs; they download nothing.
+The tests fail if the ROMs, tapes or discs they use are missing.
 
 ## CPU module
 
@@ -829,21 +845,8 @@ marked `CC0-1.0 AND LicenseRef-CDPA-s55`; see
 
 `jvmTest` uses the real ROMs. It runs MOS 1.20 from its reset vector to its first
 I/O access, and checks that it reads the system VIA's interrupt enable register
-with a stretched cycle and gets `&80`. It then boots to the BASIC prompt and
-reads MODE 7 screen memory:
-
-```text
-
-BBC Computer 32K
-
-BASIC
-
->
-```
-
-Row 0 is blank because the MOS prints a line feed before the banner. The tests
-also check that vertical sync runs at 50 Hz, and that BREAK is a warm start. On
-BREAK the MOS prints "BBC Computer" without the memory size, because the size
+with a stretched cycle and gets `&80`. The tests also check that vertical sync
+runs at 50 Hz, and that BREAK is a warm start. On BREAK the MOS prints "BBC Computer" without the memory size, because the size
 and its beep come from separate strings that it prints only at power-on. Fitting
 start-up links 6-8 boots in MODE 0. BASIC is found in ROM 15 and its three
 aliases, and the I/O pages hide the MOS bytes beneath them. MOS silences the
@@ -922,11 +925,11 @@ nothing else.
   addresses (`BbcLabels`), and a hook for the frame (Beebslop sets its icon there).
   An editor's server (`dap`) can watch the same machine at the same time.
 
-The desktop `Emulator` runs frames through `Emulator.runFrame`, which asks the
+The `Emulator` in `host` runs frames through `Emulator.runFrame`, which asks the
 session before each step. When it stops partway through a frame, the next run
 finishes that frame instead of starting a new one, so typing and keys aren't
 repeated. Its tests drive a session with a bare `Cpu6502` on RAM and a fake
-command queue; the desktop tests stop a headless run in the OS's IRQ handler.
+command queue; the `host` tests stop a headless run in the OS's IRQ handler.
 
 ## DAP module
 
@@ -938,10 +941,10 @@ machine with a `DebugTarget`, ported from Elkslop. It depends on `debugger` and 
 - `DapSession.kt`: answers the editor's requests and turns snapshots into its
   events, on a thread of its own.
 - `DapHost.kt`: what the emulator provides: building and running a source, and
-  its line table. Beebslop's is `EditorHost.kt` in `desktop`.
+  its line table. Beebslop's is `EditorHost.kt` in `host`.
 - `Json.kt`: a small JSON reader and writer.
 
-`desktop` tests play an editor's part over a socket, debugging `greeting.asm` on
+`host` tests play an editor's part over a socket, debugging `greeting.asm` on
 the Model B's and the Master's real ROMs.
 
 ## Devkit module
@@ -969,15 +972,70 @@ names in messages). It depends on `cpu`, for the opcode table, and nothing else.
 - `Devkit.kt` (JVM): builds `.bas` and `.asm` files, and the `devkit` command
   line behind `:devkit:buildPrograms`.
 
-In `desktop`, `Cassette.kt` builds a source onto a tape for Insert Tape,
+In `host`, `Cassette.kt` builds a source onto a tape for Insert Tape,
 `--tape` and `--run`, and knows what to type to run it.
 
 The tests check the keyword table against the one in the BASIC ROM, every
 documented opcode against the disassembler, and the CRC against Acorn's own
-cassettes. Against the real ROMs in `desktop`, they type a program into BASIC
+cassettes. Against the real ROMs in `host`, they type a program into BASIC
 and compare what it stores with the tokeniser's output byte for byte, and load
 and run BASIC and machine code from the devkit's tapes, with the disc interface
 fitted.
+
+## Host module
+
+`host` runs a machine for a front end, and uses no Swing or AWT, so another front
+end can be built on it. It contains no emulation logic. What needs no Java is in
+`host/src/commonMain/kotlin/beebslop/host`, the rest in
+`host/src/jvmMain/kotlin/beebslop/host`, using only the JDK.
+
+- `Emulator.kt`: runs the machine on its own thread, one field at a time. Other
+  threads send it commands through a queue and read finished pictures. With
+  sound, the blocking audio device paces it; without, it sleeps to match
+  emulated time to wall time. With Fast Loading on, it runs flat out while the
+  cassette motor runs. If the CPU executes a JAM opcode, the machine stops on an
+  error, or a command sent to it fails, it pauses and tells its `Listener`, the
+  front end. It also saves discs and the Master's CMOS RAM back to their files,
+  and takes and restores save states.
+- `AudioOutput.kt`, `SoundFade.kt`: 48 kHz sound from the SN76489's resampled
+  output, faded in and out when the machine pauses, so it doesn't click.
+- `NaturalKeyboard.kt`, `NaturalStroke.kt`: the Natural layout's modifier
+  overrides and event queue, and which BBC key and modifiers type a character
+  (from `KeyboardText` in `bbc`).
+- `DiscFile.kt`, `TapeFile.kt`: reads and writes SSD and DSD disc images, and UEF
+  tape images, gzipped or plain. `Cassette.kt` builds a BASIC or assembler source
+  onto a tape with the `devkit`, for Insert Tape, `--tape` and `--run`, and knows
+  what to type to run it.
+- `StateFile.kt`: reads and writes save states (gzipped `BbcSnapshot`s), and
+  knows where the state to resume from is kept.
+- `MediaFiles.kt`: where to look for tapes, discs and save states, and which
+  files are inside the packaged app.
+- `Options.kt`, `Roms.kt`, `Headless.kt`: the command line, ROM loading, and the
+  run without a window behind `--screenshot` and `--disassemble`.
+- `EditorHost.kt`: debugs assembler sources from an editor, for `--debug-port`.
+
+`host` tests check that tape and disc images read and write back, that
+`--disassemble` and `--break` parse and run, that `--model` and the options
+parse, that programs built from source load and run, that an editor can debug
+`greeting.asm` over a socket, that the Natural layout types symbols whose SHIFT
+differs between the keyboards, that a failing command pauses the machine, and
+that save states write and read back and which options start afresh.
+
+## Desktop front end
+
+`desktop/src/jvmMain/kotlin/beebslop/desktop` is the Swing window around `host`.
+
+- `EmulatorWindow.kt`, `Main.kt`: menus and dialogs, start-up, PNG screenshots,
+  and the host's own Swing look and feel. The Debug menu opens the `debugger`
+  module's window on `Emulator.debugTarget`, with `BbcLabels` (in `bbc`) naming
+  the OS entry points, vectors and SHEILA registers.
+- `ScreenPanel.kt`: draws the picture, cropped to 704 x 528, letterboxed, with
+  nearest-neighbour scaling.
+- `KeyMapping.kt`: the host's keys to the BBC's, for both keyboard layouts.
+- `AppIcon.kt`: the owl used as the window and Dock icon, drawn in code.
+  `IconExport.kt` writes it out for `jpackage`.
+
+`desktop` tests check the key mappings and that the icon renders.
 
 ## License
 
@@ -993,7 +1051,7 @@ See [`ACKNOWLEDGEMENTS.md`](ACKNOWLEDGEMENTS.md).
 
 `roms/` holds the two ROMs the Model B needs, and the disc filing system;
 `roms/bplus/` and `roms/master/` hold the B+ and Master's. The
-desktop build copies them into its jar and app. They are copyright Acorn Computers Ltd and are included without a licence; see
+`host` build puts them in its jar, and so in the desktop jar and app. They are copyright Acorn Computers Ltd and are included without a licence; see
 [`LICENSES/LicenseRef-Acorn-ROM.txt`](LICENSES/LicenseRef-Acorn-ROM.txt).
 
 | File | Contents | SHA-1 | Matches |

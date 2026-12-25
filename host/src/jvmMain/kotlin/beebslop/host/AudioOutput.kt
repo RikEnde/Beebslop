@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The Beebslop contributors
 // SPDX-License-Identifier: BSD-3-Clause
 
-package beebslop.desktop
+package beebslop.host
 
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem

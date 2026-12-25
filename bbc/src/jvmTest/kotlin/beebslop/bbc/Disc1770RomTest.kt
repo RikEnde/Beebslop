@@ -114,7 +114,7 @@ class Disc1770RomTest {
     }
 
     private fun boot(model: BbcModel, drive0: Disc?, drive1: Disc? = null, test: (BbcMachine, Typist) -> Unit) {
-        val roms = ModelRoms.load(model) ?: return println("Skipping: no ROMs for the ${model.title}")
+        val roms = ModelRoms.load(model)
         val machine = BbcMachine(model, roms.first, roms.second)
         machine.fdc!!.drives[0].disc = drive0
         machine.fdc.drives[1].disc = drive1

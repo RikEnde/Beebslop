@@ -134,10 +134,6 @@ class VideoRomTest {
     }
 
     private fun withMachine(block: (BbcMachine) -> Unit) {
-        if (!os.isFile || !basic.isFile) {
-            println("Skipping: BBC ROMs not found in $romDirectory")
-            return
-        }
         block(BbcMachine(os.readBytes(), basic.readBytes()))
     }
 }

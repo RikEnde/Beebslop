@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The Beebslop contributors
 // SPDX-License-Identifier: BSD-3-Clause
 
-package beebslop.desktop
+package beebslop.host
 
 import beebslop.bbc.KeyboardMatrix
 import beebslop.bbc.KeyboardMatrix.Key
@@ -21,7 +21,7 @@ import beebslop.bbc.KeyboardMatrix.Key
 class NaturalKeyboard {
     private sealed interface Event {
         data class Modifier(val key: Key, val down: Boolean) : Event
-        data class KeyDown(val hostKey: Int, val stroke: KeyMapping.NaturalStroke) : Event
+        data class KeyDown(val hostKey: Int, val stroke: NaturalStroke) : Event
         data class KeyUp(val hostKey: Int) : Event
     }
 
@@ -29,11 +29,11 @@ class NaturalKeyboard {
     private val hostModifiers = mutableSetOf<Key>()
     private val appliedModifiers = mutableSetOf<Key>()
     private var activeHostKey: Int? = null
-    private var active: KeyMapping.NaturalStroke? = null
+    private var active: NaturalStroke? = null
     private var waitFrames = 0
 
     fun modifier(key: Key, down: Boolean) { events += Event.Modifier(key, down) }
-    fun keyDown(hostKey: Int, stroke: KeyMapping.NaturalStroke) { events += Event.KeyDown(hostKey, stroke) }
+    fun keyDown(hostKey: Int, stroke: NaturalStroke) { events += Event.KeyDown(hostKey, stroke) }
     fun keyUp(hostKey: Int) { events += Event.KeyUp(hostKey) }
 
     /** Forget everything; the caller releases the matrix keys. */

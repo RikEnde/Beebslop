@@ -30,6 +30,7 @@ kotlin {
 tasks.withType<Test>().configureEach {
     systemProperty("beebslop.romDirectory", rootProject.file("roms").absolutePath)
     inputs.file(rootProject.file("roms/basic.rom")).withPropertyName("basicRom")
+    inputs.files(rootProject.fileTree("programs") { include("*.asm", "*.bas") }).withPropertyName("programs")
     testLogging { events("passed", "skipped", "failed") }
 }
 
