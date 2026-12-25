@@ -39,7 +39,6 @@ class Disc1770RomTest {
             typist.type(machine, "")
             machine.runForSeconds(8.0)
             val screen = machine.screen()
-            machine.savePicture(File("build/test-frames/welcome-${model.name.lowercase()}.png"))
             assertTrue(screen.any { "this is the BBC Microcomputer" in it }, "$model\n" + screen.joinToString("\n"))
         }
     }
